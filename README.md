@@ -26,6 +26,25 @@
 
 ---
 
+## 界面预览
+
+### 01 干音验毒（切片前混响 / 和声 / 伴奏残留质检）
+![01 干音验毒](docs/screenshots/01_stems.png)
+
+### 02 预排雷看板（物理分流池 · 声学分布图表 · 歌曲分组黑名单）
+![02 预排雷看板](docs/screenshots/02_dashboard.png)
+
+### 03 快捷键盲审（DAW 波形 + 频谱双图 · Gemini 决策辅助）
+![03 快捷键盲审](docs/screenshots/03_review.png)
+
+### 04 组装导出（出炉体检评估 · 响度对齐与配比预览）
+![04 组装导出](docs/screenshots/04_export.png)
+
+### 05 最终训练数据集打包（健康体检 · 分层抽样 · 云端安全 ZIP）
+![05 最终训练数据集打包](docs/screenshots/05_packer.png)
+
+---
+
 ## 环境与安装启动
 
 Python 要求：`3.11`（`pyproject.toml` 锁定 `>=3.11,<3.12`，依赖均在 PyPI 提供预编译 Wheel，无需安装 PyTorch / CUDA）。
