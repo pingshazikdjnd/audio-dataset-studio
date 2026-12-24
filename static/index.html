@@ -2450,6 +2450,10 @@
       </div>
       <div class="modal-body help-body">
         <div class="help-section">
+          <h4>重要原则：机器初筛与 AI 仅作粗筛参考，最终以人耳为准</h4>
+          <p class="hint-text" style="margin:0">物理排雷指标、CPU 混响雷达、外部打分插件以及 Gemini 决策模型概率都<strong>不能全信</strong>，只用于粗筛排雷与定位高风险曲目；所有自动分析均不会覆盖人工标签，决定训练集音色上限的始终是<strong>人耳盲审 + <kbd>Q</kbd> 键标准参考音对比</strong>。</p>
+        </div>
+        <div class="help-section">
           <h4>一、盲审 4 个打标键与导出收纳规则</h4>
           <ul class="help-list">
             <li><strong style="color:var(--good)">[1] A_主力（进训练集）</strong>：最满意的自然本音，导出时<strong>默认全量收录</strong>进 <code>train_wavs/</code>。</li>
@@ -2466,12 +2470,13 @@
           </ul>
         </div>
         <div class="help-section">
-          <h4>三、按真实工作流排列的四大模块</h4>
+          <h4>三、按真实工作流排列的五大模块</h4>
           <ul class="help-list">
             <li><strong>01 干音验毒（切片前）</strong>：批量扫描刚分离的 100+ 首整首干音，CPU 立体声指纹 + Gemini 决策模型筛出混响/和声/伴奏残留，支持按混响评分与 S/M 排序、批量裁决并复制干净干音去切片。</li>
-            <li><strong>02 预排雷看板</strong>：增量扫描只扫新增 WAV，自适应 <code>M + 4 半音</code> 隔离高音，支持筛选「AI 踩雷」与「已拉黑」歌曲并一键恢复。</li>
-            <li><strong>03 快捷键盲审</strong>：内置 CPU 混响雷达（S/M 与尾音）与母带双层波形；按 <kbd>G</kbd> 调用 Gemini 决策模型并展示校准概率条；按 <kbd>F</kbd> 进入专注模式；按 <kbd>Z</kbd> 随时撤回。</li>
+            <li><strong>02 预排雷看板</strong>：增量扫描只扫新增 WAV，自适应 <code>M + 4 半音</code> 隔离高音，支持按百分比批量 Gemini 预审、筛选「AI 踩雷」与「已拉黑」歌曲并一键恢复。</li>
+            <li><strong>03 快捷键盲审</strong>：内置 CPU 混响雷达（S/M 与尾音）与母带波形/频谱双图；按 <kbd>G</kbd> 调用 Gemini 决策模型并展示校准概率条；按 <kbd>F</kbd> 进入专注模式；按 <kbd>Z</kbd> 随时撤回。</li>
             <li><strong>04 组装导出</strong>：默认全量导出 + 出炉体检 + 异步进度条 + 可选 <code>-23.0 LUFS</code> 温和响度对齐（不做降噪/EQ/压缩），完成后可一键打开导出目录。</li>
+            <li><strong>05 最终训练数据集打包</strong>：双入口数据源（复用导出包或读取任务池），提供带宽/F0 可视化体检、可复现 <code>seed</code> 按歌曲分层抽样、扣留验证集与一键云端安全 <code>.zip</code> 打包。</li>
           </ul>
         </div>
         <div class="help-section" id="helpSectionScores">
