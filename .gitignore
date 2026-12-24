@@ -1,0 +1,27 @@
+# Virtual environments & Python caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime user data, datasets, secrets & exports (NEVER commit to GitHub!)
+projects/
+exports/
+*.tmp
+*.bak
+
+# Environment / local overrides
+.env
+.env.*
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

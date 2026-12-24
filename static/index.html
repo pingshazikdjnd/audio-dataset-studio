@@ -1,0 +1,2561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RVC Dataset Studio — 专业音频预排雷 · DAW 盲审 · 组装导出</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2309090b'/%3E%3Crect x='1' y='1' width='30' height='30' rx='7' fill='none' stroke='%2327272a' stroke-width='1.5'/%3E%3Crect x='7' y='12' width='3.2' height='8' rx='1.6' fill='%2338bdf8'/%3E%3Crect x='14.4' y='7' width='3.2' height='18' rx='1.6' fill='%2310b981'/%3E%3Crect x='21.8' y='10' width='3.2' height='12' rx='1.6' fill='%2338bdf8'/%3E%3C/svg%3E">
+  <script>
+    try {
+      const p = JSON.parse(localStorage.getItem("rvc_studio_ui_prefs") || "{}");
+      if (p.theme) document.documentElement.dataset.theme = p.theme;
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <!-- Full-Viewport Wallpaper & Adaptive Tint Overlay -->
+  <div id="wallpaperLayer" class="wallpaper-layer" aria-hidden="true"></div>
+  <div id="wallpaperOverlay" class="wallpaper-overlay" aria-hidden="true"></div>
+  <!-- Crisp Studio Vector Icon Sprite (Zero external deps) -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true">
+    <symbol id="ico-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="ico-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+    <symbol id="ico-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="ico-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+    <symbol id="ico-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="ico-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></symbol>
+    <symbol id="ico-scan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+    <symbol id="ico-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></symbol>
+    <symbol id="ico-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></symbol>
+    <symbol id="ico-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/></symbol>
+    <symbol id="ico-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="ico-play" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
+    <symbol id="ico-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></symbol>
+    <symbol id="ico-replay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="ico-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></symbol>
+    <symbol id="ico-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+    <symbol id="ico-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+    <symbol id="ico-chev-l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></symbol>
+    <symbol id="ico-chev-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></symbol>
+    <symbol id="ico-chev-d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></symbol>
+    <symbol id="ico-maximize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="ico-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="ico-headphones" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></symbol>
+    <symbol id="ico-package" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+    <symbol id="ico-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="ico-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+    <symbol id="ico-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h2"/><path d="M6 8v8"/><path d="M10 4v16"/><path d="M14 7v10"/><path d="M18 9v6"/><path d="M22 12h-2"/></symbol>
+    <symbol id="ico-cpu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></symbol>
+    <symbol id="ico-music" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+    <symbol id="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="ico-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+    <symbol id="ico-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></symbol>
+    <symbol id="ico-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></symbol>
+  </svg>
+
+  <!-- Persistent Studio Chrome Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="brand-name">RVC Studio</span>
+        </div>
+        <span class="topbar-divider" aria-hidden="true"></span>
+        <div class="task-controls">
+          <select id="taskSelect" class="select-input input-sm task-select" title="切换不同声线的数据集任务"></select>
+          <button id="btnNewTask" class="btn btn-primary btn-sm" type="button" title="新建一个独立数据集任务（如主唱声线 / 说话声线）">
+            <svg class="ico"><use href="#ico-plus"/></svg>
+            <span>新建</span>
+          </button>
+          <button id="btnDeleteTask" class="btn btn-icon btn-icon-danger" type="button" title="仅删除当前任务的记录文件 manifest.json，绝不删除源 WAV 音频" aria-label="删除任务">
+            <svg class="ico"><use href="#ico-trash"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <nav class="tab-nav" role="tablist">
+        <button class="tab-btn" data-tab="stems" type="button" title="第 1 步（切片前）：批量扫描 100+ 首整首干音，检出混响、和声与伴奏残留">
+          <span class="tab-num">01</span><span>干音验毒</span>
+        </button>
+        <button class="tab-btn active" data-tab="dashboard" type="button" title="第 2 步：扫描切片、查看物理排雷分布与歌曲黑名单">
+          <span class="tab-num">02</span><span>预排雷看板</span>
+        </button>
+        <button class="tab-btn" data-tab="review" type="button" title="第 3 步：用键盘 1/2/3/4 快速盲审，或按 G 问 Gemini 决策模型">
+          <span class="tab-num">03</span><span>快捷键盲审</span>
+        </button>
+        <button class="tab-btn" data-tab="export" type="button" title="第 4 步：体检预警并按比例组装导出最终训练集 train_wavs/">
+          <span class="tab-num">04</span><span>组装导出</span>
+        </button>
+        <button class="tab-btn" data-tab="packer" type="button" title="第 5 步：最终训练数据集打包（体检看板、双入口二次分析、分层抽样与 ZIP 打包）">
+          <span class="tab-num">05</span><span>最终训练数据集打包</span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="forecast-meter" id="hdrForecastBox" title="按主力池与高音池分别估算：每池满 20 条开启预测">
+          <span class="fm-label">预计</span>
+          <span id="hdrForecastMain" class="fm-value">0/20</span>
+          <span id="hdrForecastSub" class="fm-sub">已过 0.0m</span>
+        </div>
+        <button id="btnQuickTheme" class="btn btn-icon" type="button" title="快速切换深色 / 浅色主题（更多主题与壁纸见「设置 → 外观与主题」）" aria-label="切换深浅主题">
+          <svg id="icoQuickTheme" class="ico"><use href="#ico-sun"/></svg>
+        </button>
+        <button id="btnOpenSettings" class="btn btn-secondary btn-sm btn-settings" type="button" title="系统与模型设置（Gemini 模型、外观与壁纸、盲审偏好、运行环境）">
+          <span id="hdrSettingsDot" class="status-dot" aria-hidden="true"></span>
+          <svg class="ico"><use href="#ico-settings"/></svg>
+          <span>设置</span>
+          <span id="hdrAiStatusText" class="settings-ai-chip">未配 AI</span>
+        </button>
+        <button id="btnOpenHelp" class="btn btn-icon btn-help" type="button" title="查看所有功能区按钮说明与导出收纳规则" aria-label="帮助文档">
+          <svg class="ico"><use href="#ico-help"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- Empty State when no task exists -->
+  <main id="emptyState" class="empty-state hidden">
+    <div class="empty-card">
+      <div class="empty-emblem">
+        <svg class="ico ico-lg"><use href="#ico-wave"/></svg>
+      </div>
+      <h2>RVC Dataset Studio</h2>
+      <p>100% 非破坏式本地声学工作站：机器只负责排物理硬伤与挂载声学特征，绝不替人耳评判音色好坏，绝不移动或修改任何原始 WAV 文件。</p>
+      <div class="btn-row" style="justify-content:center">
+        <button id="btnEmptyCreate" class="btn btn-primary" type="button">
+          <svg class="ico"><use href="#ico-plus"/></svg>
+          <span>创建切片盲审任务</span>
+        </button>
+        <button id="btnEmptyGoStems" class="btn btn-secondary" type="button">
+          <svg class="ico"><use href="#ico-music"/></svg>
+          <span>进入干音混响 / 和声验毒台</span>
+        </button>
+        <button id="btnEmptyGoPacker" class="btn btn-secondary" type="button">
+          <svg class="ico"><use href="#ico-package"/></svg>
+          <span>进入最终训练数据集打包</span>
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Main Workspace -->
+  <main id="workspace" class="workspace hidden">
+
+    <!-- ==================== TAB 1: DASHBOARD ==================== -->
+    <section id="tab-dashboard" class="tab-panel active">
+      <!-- Compact Source & Scan Strip -->
+      <div class="card scanner-card">
+        <div class="scanner-row">
+          <div class="scanner-source">
+            <span class="pill-tag pill-tag-readonly">只读源目录</span>
+            <code id="dashSourceDir" class="source-path-inline" title=""></code>
+            <button id="btnOpenSourceDir" class="btn btn-ghost btn-xs btn-open-inline" type="button" title="在 Windows 资源管理器中打开源切片目录">
+              <svg class="ico ico-xs"><use href="#ico-external"/></svg><span>打开</span>
+            </button>
+          </div>
+          <div class="scanner-csv">
+            <input id="dashCsvInput" class="text-input input-sm" type="text" placeholder="可选：外部 manifest.csv（自动关联 PC 列）">
+            <button class="btn btn-secondary btn-xs btn-pick-path" data-target="dashCsvInput" data-mode="file" data-kind="csv" data-title="选择外部 manifest.csv 文件" type="button" title="选择外部 manifest.csv 文件">
+              <svg class="ico ico-sm"><use href="#ico-file"/></svg><span>选文件</span>
+            </button>
+            <button id="btnSaveCsv" class="btn btn-secondary btn-xs" type="button" title="保存 CSV 路径并重新关联外部 PC 评分、刷新分流（不重扫 WAV）">同步 PC</button>
+          </div>
+          <div class="scanner-actions">
+            <button id="btnScanIncremental" class="btn btn-primary btn-sm" type="button" title="推荐：只扫描新增或改动过的 WAV，跳过已扫描切片，保留全部人工标签">
+              <svg class="ico"><use href="#ico-scan"/></svg><span>增量扫描</span>
+            </button>
+            <button id="btnScanReverbOnly" class="btn btn-accent btn-sm" type="button" title="极速补扫单声道混响/回音指标（跳过已算好的基频 F0，约 20 秒完成，绝不改动任何人工标签）">
+              <svg class="ico"><use href="#ico-wave"/></svg><span id="btnScanReverbLabel">极速补扫混响</span>
+            </button>
+            <button id="btnScanFull" class="btn btn-secondary btn-sm" type="button" title="重新计算源目录下所有 WAV 的全部声学指标（保留已打人工标签，不改原文件）">
+              <svg class="ico"><use href="#ico-refresh"/></svg><span>全量重扫</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="scanProgressWrap" class="scan-progress-wrap hidden">
+          <div class="scan-progress-info">
+            <span id="scanStatusText">扫描中...</span>
+            <span id="scanStatusDetail" class="mono">0 / 0 (0%)</span>
+          </div>
+          <div class="progress-track">
+            <div id="scanProgressBar" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4-Column Studio KPI Grid -->
+      <div class="kpi-grid">
+        <div class="kpi-card kpi-total" title="源目录下发现的全部 .wav 切片总计（100% 只读）">
+          <div class="kpi-head">
+            <span class="kpi-label"><span class="kpi-dot dot-cyan"></span>总切片 / 总时长</span>
+            <span class="kpi-arrow">只读索引</span>
+          </div>
+          <div id="kpiTotalCount" class="kpi-value">0 条</div>
+          <div id="kpiTotalDur" class="kpi-sub">0.00 分钟</div>
+        </div>
+        <div class="kpi-card kpi-main clickable" data-jump-filter="auto_main_unreviewed" title="通过物理排雷且 F0 ≤ 自适应分流线，主听这里挑 A_主力（点击直接进入盲审）">
+          <div class="kpi-head">
+            <span class="kpi-label"><span class="kpi-dot dot-good"></span>主力待审池 <span id="kpiMainF0Hint" class="mono kpi-f0-hint">(≤M+4)</span></span>
+            <span class="kpi-arrow">盲审 →</span>
+          </div>
+          <div id="kpiMainCount" class="kpi-value">0 条</div>
+          <div id="kpiMainDur" class="kpi-sub">0.00 分钟 · 未审 0</div>
+        </div>
+        <div class="kpi-card kpi-high clickable" data-jump-filter="auto_watch_high_unreviewed" title="物理正常但 F0 > 自适应分流线，单独隔离防电音，点击去挑干净高音">
+          <div class="kpi-head">
+            <span class="kpi-label"><span class="kpi-dot dot-warn"></span>高音隔离池 <span id="kpiHighF0Hint" class="mono kpi-f0-hint">(&gt;M+4)</span></span>
+            <span class="kpi-arrow">挑高音 →</span>
+          </div>
+          <div id="kpiHighCount" class="kpi-value">0 条</div>
+          <div id="kpiHighDur" class="kpi-sub">0.00 分钟 · 未审 0</div>
+        </div>
+        <div class="kpi-card kpi-trash clickable" data-jump-filter="auto_trash" title="存在时长异常/削波/发闷/空白过多/高PC等物理硬伤，默认不用审，点击可抽查防误杀">
+          <div class="kpi-head">
+            <span class="kpi-label"><span class="kpi-dot dot-danger"></span>硬伤隔离池</span>
+            <span class="kpi-arrow">抽查 →</span>
+          </div>
+          <div id="kpiTrashCount" class="kpi-value">0 条</div>
+          <div id="kpiTrashDur" class="kpi-sub">0.00 分钟</div>
+        </div>
+      </div>
+
+      <!-- Overview Band: Composition + Real-Time Forecast -->
+      <div class="overview-strip">
+        <div class="card card-compact">
+          <div class="card-header">
+            <h3>分流结构与盲审进展</h3>
+            <span id="humanSummaryBadge" class="badge badge-muted mono">已审 0 / 0</span>
+          </div>
+          <div class="stacked-bar-group">
+            <div>
+              <div class="stacked-block-head">
+                <span class="meta-label">机器初筛结构（按时长占比）</span>
+                <span id="autoStackTotal" class="mono stacked-total">0.00m</span>
+              </div>
+              <div id="autoStackTrack" class="stacked-track"></div>
+              <div id="autoStackLegend" class="stacked-legend"></div>
+            </div>
+            <div>
+              <div class="stacked-block-head">
+                <span class="meta-label">人工盲审结构（按时长占比）</span>
+                <span id="humanStackTotal" class="mono stacked-total">0.00m</span>
+              </div>
+              <div id="humanStackTrack" class="stacked-track"></div>
+              <div id="humanStackLegend" class="stacked-legend"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-compact">
+          <div class="card-header">
+            <h3>实时预测可用时长</h3>
+            <span id="dashForecastBadge" class="badge badge-muted">样本积累中</span>
+          </div>
+          <div class="forecast-panel">
+            <div class="forecast-hero">
+              <div class="forecast-hero-main">
+                <div id="dashForecastBig" class="gauge-big">样本积累中 (0/20)</div>
+                <div id="dashForecastSub" class="gauge-status-text">主力池与高音池分别满 20 条后开启通过率预测</div>
+              </div>
+              <div class="forecast-standby-pill" title="B_备选 单独统计，不计入默认通过率预测，导出时可按需合并补入">
+                <span class="meta-label">B_备选 独立累计</span>
+                <strong id="dashBStandbyVal" class="mono">0.00m (0条)</strong>
+              </div>
+            </div>
+            <div class="forecast-pool-grid">
+              <div class="fpool-card">
+                <div class="fpool-head">
+                  <span class="fpool-name">主力待审池</span>
+                  <span id="fcMainRate" class="badge badge-muted">0/20</span>
+                </div>
+                <div id="fcMainPred" class="fpool-val">样本积累中</div>
+                <div id="fcMainDetail" class="fpool-sub">已过 0.00m · 待审 0.00m</div>
+              </div>
+              <div class="fpool-card">
+                <div class="fpool-head">
+                  <span class="fpool-name">高音隔离池</span>
+                  <span id="fcHighRate" class="badge badge-muted">0/20</span>
+                </div>
+                <div id="fcHighPred" class="fpool-val">样本积累中</div>
+                <div id="fcHighDetail" class="fpool-sub">已过 0.00m · 待审 0.00m</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main 2-Column Workspace: Left Acoustic Distributions / Right Song Groups & Controls -->
+      <div class="dash-two-col">
+        <div class="dash-left-col">
+          <div class="card">
+            <div class="card-header">
+              <h3>有效高频上限分布</h3>
+              <span class="card-sub">Welch PSD · 放行 14~16kHz 直播源</span>
+            </div>
+            <div id="bwChart" class="bar-chart"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>中位基频 F0 音区分布</h3>
+              <span id="f0ProfileBadge" class="badge badge-warn">自适应 M + 4 半音</span>
+            </div>
+            <div id="f0Chart" class="bar-chart"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>单声道混响 / 回音风险分布</h3>
+              <span id="reverbDistBadge" class="badge badge-muted">未补扫</span>
+            </div>
+            <div id="reverbChart" class="bar-chart"></div>
+          </div>
+        </div>
+
+        <div class="dash-right-col">
+          <div class="card">
+            <div class="card-header">
+              <h3>歌曲分组与黑名单管理</h3>
+              <div class="header-right-cluster">
+                <span id="groupBlacklistSummary" class="badge badge-danger clickable hidden" title="点击立刻筛选查看所有已整组拉黑淘汰的歌曲">已拉黑 0 首</span>
+                <span id="groupCountBadge" class="badge badge-muted mono">0 组</span>
+              </div>
+            </div>
+            <div class="group-filter-bar">
+              <div class="search-field">
+                <svg class="ico ico-sm search-field-ico"><use href="#ico-search"/></svg>
+                <input id="dashGroupSearch" class="text-input input-sm" type="text" placeholder="搜索歌曲分组名...">
+              </div>
+              <div class="pill-tabs" id="dashGroupFilterTabs">
+                <button class="pill-tab active" data-gfilter="all" type="button">全部</button>
+                <button class="pill-tab" data-gfilter="unreviewed" type="button">有未审</button>
+                <button class="pill-tab" data-gfilter="has_high" type="button">含高音</button>
+                <button class="pill-tab pill-tab-danger" data-gfilter="reverb_high" type="button" title="纯 CPU 单声道混响/回音指标判定整首偏湿或重混响的高危歌曲（按混响分从高到低排序）">高危混响 <span id="pillReverbHighCount">0</span></button>
+                <button class="pill-tab pill-tab-warn" data-gfilter="ai_trash" type="button" title="AI 抽检中发现建议淘汰切片的疑似踩雷歌曲">AI踩雷 <span id="pillAiTrashCount">0</span></button>
+                <button class="pill-tab pill-tab-danger" data-gfilter="blacklisted" type="button" title="只看全组都已被标为 Trash_淘汰 的黑名单歌曲">已拉黑 <span id="pillBlacklistedCount">0</span></button>
+                <button class="pill-tab" data-gfilter="has_trash" type="button" title="包含至少 1 条人工淘汰切片的歌曲">含淘汰</button>
+              </div>
+            </div>
+            <div class="table-wrap table-wrap-groups">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="col-row-idx" title="当前列表序号">#</th>
+                    <th>歌曲分组 / 状态</th>
+                    <th>规模</th>
+                    <th title="机器初筛：主力 / 高音 / 硬伤">主 / 高 / 伤</th>
+                    <th title="人工盲审：A主力 / B备选 / C高音 / 淘汰">A / B / C / 淘</th>
+                    <th style="text-align:right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="groupTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Gemini Decisions Batch Pre-Screen Card -->
+          <div class="card">
+            <div class="card-header">
+              <h3 class="h-with-ico"><svg class="ico ico-cyan"><use href="#ico-sparkles"/></svg>Gemini 决策辅助预审</h3>
+              <div class="header-right-cluster">
+                <button id="btnDashStopAiBatch" class="btn btn-danger-ghost btn-xs hidden" type="button">停止</button>
+                <span id="dashAiBatchBadge" class="badge badge-muted">就绪</span>
+              </div>
+            </div>
+            <p class="hint-text">每首歌抽检 3 条快速定位混响/和声/电音踩雷歌，或批量诊断目标池；结果仅作草稿参考，绝不覆盖人工标签。</p>
+            <div class="btn-row" style="margin-top:6px">
+              <button id="btnDashOpenAiBatch" class="btn btn-accent btn-sm" type="button">
+                <svg class="ico ico-sm"><use href="#ico-sparkles"/></svg><span>启动批量预审...</span>
+              </button>
+              <button id="btnDashApplyAiTrash" class="btn btn-danger-ghost btn-sm" type="button" title="仅把尚未打标且 AI 明确建议淘汰的切片批量标为 Trash_淘汰，绝不改动已手动打标的切片">仅淘汰 AI 建议项</button>
+              <button id="btnDashApplyAiAll" class="btn btn-secondary btn-sm" type="button" title="把尚未打标且有 AI 建议的切片批量填入 AI 建议标签（A/B/C/淘汰），仅作草稿、绝不覆盖已有标签">采纳全部建议（仅未审）</button>
+            </div>
+            <div id="dashAiProgressWrap" class="scan-progress-wrap hidden">
+              <div class="scan-progress-info">
+                <span id="dashAiStatusText">AI 诊断中...</span>
+                <span id="dashAiStatusDetail" class="mono">0 / 0</span>
+              </div>
+              <div class="progress-track">
+                <div id="dashAiProgressBar" class="progress-fill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pluggable Local External Acoustic Model Scorer Card -->
+          <div class="card">
+            <div class="card-header">
+              <h3 class="h-with-ico"><svg class="ico"><use href="#ico-sliders"/></svg>本地外部声学打分插件（Brouhaha / DNSMOS / 自定义）</h3>
+              <div class="header-right-cluster">
+                <button id="btnDashStopExtScore" class="btn btn-danger-ghost btn-xs hidden" type="button">停止</button>
+                <span id="dashExtScoreBadge" class="badge badge-muted">未配置</span>
+              </div>
+            </div>
+            <p id="dashExtScoreHint" class="hint-text">预留标准 CLI / 本地 HTTP 接口，可随时挂载 Brouhaha (C50 清晰度) 或 DNSMOS 本地小模型；打分写入 manifest.json 并可参与纯内存阈值重算。</p>
+            <div class="btn-row" style="margin-top:6px">
+              <button id="btnDashRunExtScore" class="btn btn-secondary btn-sm" type="button" title="使用当前配置的本地外部模型对未打分切片批量打分">批量运行外部打分</button>
+              <button id="btnDashOpenExtSettings" class="btn btn-ghost btn-sm" type="button" title="打开设置配置本地脚本命令或 HTTP 推理服务地址">配置插件接口 →</button>
+            </div>
+            <div id="dashExtProgressWrap" class="scan-progress-wrap hidden">
+              <div class="scan-progress-info">
+                <span id="dashExtStatusText">外部打分中...</span>
+                <span id="dashExtStatusDetail" class="mono">0 / 0</span>
+              </div>
+              <div class="progress-track">
+                <div id="dashExtProgressBar" class="progress-fill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Expanded Threshold Control Card -->
+          <details class="card threshold-accordion threshold-accordion-prominent" id="dashThresholdDetails" open>
+            <summary class="card-header accordion-summary" id="dashThresholdCard">
+              <div class="accordion-title-wrap">
+                <h3 class="h-with-ico"><svg class="ico"><use href="#ico-sliders"/></svg>机器分流阈值与高音分流线</h3>
+                <span class="card-sub">纯内存秒级重算 · 自由设置上下限 · 保留人工标签</span>
+              </div>
+              <div class="header-right-cluster">
+                <span id="thSummaryPill" class="badge badge-info mono">默认阈值</span>
+                <svg class="ico ico-sm accordion-chevron"><use href="#ico-chev-d"/></svg>
+              </div>
+            </summary>
+            <div class="threshold-accordion-body">
+              <div class="threshold-grid">
+                <label class="field">
+                  <span>最小时长 (秒，默认 1.0s)</span>
+                  <input id="thMinDur" class="text-input" type="number" step="0.1" min="0.2" max="10" value="1.0">
+                </label>
+                <label class="field">
+                  <span>最大时长 (秒)</span>
+                  <input id="thMaxDur" class="text-input" type="number" step="0.5" min="3" max="60" value="12">
+                </label>
+                <label class="field">
+                  <span>连续削波帧数上限 (&gt;= 淘汰)</span>
+                  <input id="thClipRun" class="text-input" type="number" step="1" min="1" max="100" value="3">
+                </label>
+                <label class="field">
+                  <span>有效发声占比下限 (0~1)</span>
+                  <input id="thActiveRatio" class="text-input" type="number" step="0.05" min="0.1" max="0.95" value="0.6">
+                </label>
+                <label class="field">
+                  <span>外部 PC 上限 (&gt;= 淘汰)</span>
+                  <input id="thMaxPc" class="text-input" type="number" step="0.1" min="0.5" max="10" value="2.6">
+                </label>
+                <label class="field">
+                  <span>高音隔离划分模式</span>
+                  <select id="thHighF0Mode" class="select-input">
+                    <option value="auto_semitone">自适应：中位数 M + 半音偏移（推荐）</option>
+                    <option value="manual_hz">手动覆盖：指定固定 Hz</option>
+                  </select>
+                </label>
+                <label class="field" id="thOffsetWrap">
+                  <span>半音偏移量（默认 +4 半音）</span>
+                  <input id="thHighF0Offset" class="text-input" type="number" step="0.5" min="-12" max="24" value="4">
+                </label>
+                <label class="field hidden" id="thManualHzWrap">
+                  <span>手动高音分流线 F0 (Hz)</span>
+                  <input id="thHighF0" class="text-input" type="number" step="5" min="100" max="1200" value="370">
+                </label>
+                <div id="thF0EffectiveHint" class="field field-full f0-effective-hint">
+                  当前生效高音分流线：--
+                </div>
+                <div class="field field-full threshold-sub-block">
+                  <div class="threshold-sub-head">
+                    <label class="switch-inline" title="关闭后完全不按有效高频带宽淘汰切片；开启后可自定义高频下限和上限（0 表示不限）">
+                      <input id="thEnableHfTriage" type="checkbox" checked>
+                      <span class="switch-track"></span>
+                      <span class="switch-label">启用有效高频带宽筛选（支持自定义上下限 · 关闭则不按高频淘汰）</span>
+                    </label>
+                  </div>
+                  <div class="threshold-inline-pair">
+                    <div class="field">
+                      <span>有效高频下限 (&lt;= 淘汰，0=不限)</span>
+                      <div class="combo-input-row">
+                        <select id="thMinHfPreset" class="select-input input-sm" aria-label="有效高频下限预设">
+                          <option value="0">不限 (0 Hz)</option>
+                          <option value="8000">8 kHz (仅排极闷)</option>
+                          <option value="11500" selected>11.5 kHz (默认 · 放行直播)</option>
+                          <option value="14000">14 kHz (高码率)</option>
+                          <option value="16000">16 kHz (满带宽 32k+)</option>
+                          <option value="custom">手动自定义</option>
+                        </select>
+                        <div class="combo-num-wrap">
+                          <input id="thMinHf" class="text-input input-sm mono" type="number" step="500" min="0" max="24000" value="11500">
+                          <span class="unit-tag">Hz</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="field">
+                      <span>有效高频上限 (&gt; 淘汰，0=不限)</span>
+                      <div class="combo-input-row">
+                        <select id="thMaxHfPreset" class="select-input input-sm" aria-label="有效高频上限预设">
+                          <option value="0" selected>不限 (全放行)</option>
+                          <option value="16000">16 kHz (对齐 32k)</option>
+                          <option value="18000">18 kHz</option>
+                          <option value="20000">20 kHz (对齐 40k)</option>
+                          <option value="22050">22.05 kHz (对齐 44.1k)</option>
+                          <option value="24000">24 kHz (对齐 48k)</option>
+                          <option value="custom">手动自定义</option>
+                        </select>
+                        <div class="combo-num-wrap">
+                          <input id="thMaxHf" class="text-input input-sm mono" type="number" step="500" min="0" max="24000" value="0">
+                          <span class="unit-tag">Hz</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="field field-full threshold-sub-block">
+                  <div class="threshold-sub-head">
+                    <label class="switch-inline" title="默认关闭（仅在看板和盲审台标红提醒，零误杀）。开启后，混响风险分 >= 上限的切片自动归入 auto_trash">
+                      <input id="thEnableReverbTriage" type="checkbox">
+                      <span class="switch-track"></span>
+                      <span class="switch-label">启用纯 CPU 单声道混响/回音自动隔离（默认关闭，仅标红）</span>
+                    </label>
+                  </div>
+                  <div class="threshold-inline-pair">
+                    <label class="field">
+                      <span>混响风险分上限 (0~100，&gt;= 淘汰，推荐 55~65)</span>
+                      <input id="thMaxReverbScore" class="text-input" type="number" step="1" min="15" max="98" value="60">
+                    </label>
+                  </div>
+                </div>
+                <div class="field field-full threshold-sub-block">
+                  <div class="threshold-sub-head">
+                    <label class="switch-inline" title="默认关闭。挂接本地 Brouhaha / DNSMOS 外部插件并跑完打分后，可勾选按外部模型分数自动隔离">
+                      <input id="thEnableExtTriage" type="checkbox">
+                      <span class="switch-track"></span>
+                      <span class="switch-label">启用外部模型打分自动隔离（Brouhaha C50 / DNSMOS 等）</span>
+                    </label>
+                  </div>
+                  <div class="threshold-inline-pair">
+                    <label class="field">
+                      <span>外部 C50 下限 (dB，&lt;= 淘汰)</span>
+                      <input id="thMinExtC50" class="text-input" type="number" step="0.5" min="-10" max="40" value="10">
+                    </label>
+                    <label class="field">
+                      <span>外部混响/异常分上限 (0~1，&gt;= 淘汰)</span>
+                      <input id="thMaxExtBad" class="text-input" type="number" step="0.05" min="0.05" max="0.99" value="0.65">
+                    </label>
+                  </div>
+                </div>
+              </div>
+              <div class="btn-row">
+                <button id="btnRecalc" class="btn btn-primary btn-sm" type="button" title="按上面修改的阈值立即重新分配 主力/高音/硬伤 池（纯内存计算，不重读 WAV、不丢人工标签）">应用阈值并重算分流</button>
+                <button id="btnResetThresholds" class="btn btn-secondary btn-sm" type="button" title="将上方阈值恢复默认推荐值并立刻重算分流">恢复默认阈值</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: BLIND REVIEW STUDIO (Zero-Scroll Single-Screen Console) ==================== -->
+    <section id="tab-review" class="tab-panel">
+      <!-- Focus Mode Compact Header (Visible only in Focus Mode) -->
+      <div id="focusTopbar" class="focus-topbar">
+        <div class="focus-topbar-left">
+          <span class="badge badge-info"><svg class="ico ico-xs"><use href="#ico-headphones"/></svg>专注审听</span>
+          <strong id="focusTaskName">--</strong>
+          <span class="sep">·</span>
+          <span id="focusAMainText" class="mono focus-forecast-val">样本积累中 (0/20)</span>
+          <span id="focusSessionBadge" class="badge badge-muted mono">已审 0</span>
+          <span id="focusAnchorStatus" class="badge badge-muted">未设参考音</span>
+        </div>
+        <div class="focus-topbar-right">
+          <button id="btnFocusPlayAnchor" class="btn btn-secondary btn-xs" type="button" title="按 Q 播放标准参考音对比洗耳"><kbd>Q</kbd> 听参考音</button>
+          <button id="btnExitFocus" class="btn btn-accent btn-xs" type="button" title="退出专注模式，恢复顶部导航和筛选栏">退出专注 <kbd>F</kbd></button>
+        </div>
+      </div>
+
+      <!-- Ear-Drift Alert Banner (Hidden unless triggered) -->
+      <div id="driftAlert" class="drift-alert hidden">
+        <div class="drift-alert-text">
+          <svg class="ico ico-warn"><use href="#ico-alert"/></svg>
+          <strong>防听麻提醒：</strong>
+          <span id="driftAlertMsg">已连审 25 条，建议按 Q 听一下标准参考音洗洗耳朵，防止判断标准跑偏。</span>
+        </div>
+        <div class="drift-alert-actions">
+          <button id="btnDriftPlayAnchor" class="btn btn-warning btn-xs" type="button" title="立即暂停当前切片，播放标准参考音对比">按 Q 听参考音</button>
+          <button id="btnDriftDismiss" class="btn btn-secondary btn-xs" type="button" title="关闭本次提醒，继续审听">继续审听</button>
+        </div>
+      </div>
+
+      <!-- Unified Single-Row Review Control Strip (Queue Filter + Integrated Reference Anchor) -->
+      <div class="card review-control-bar">
+        <div class="rcb-main-row">
+          <div class="rcb-filters">
+            <select id="revFilterSelect" class="select-input input-sm rcb-select-filter" title="选择待审切片队列">
+              <option value="auto_main_unreviewed">主力未审 (auto_main)</option>
+              <option value="auto_watch_high_unreviewed">高音未审 (auto_watch_high)</option>
+              <option value="all_unreviewed">全部未审 (主力 + 高音)</option>
+              <option value="all_unreviewed_with_trash">全部未审 (含硬伤池)</option>
+              <option value="auto_main">主力池全部</option>
+              <option value="auto_watch_high">高音池全部</option>
+              <option value="auto_trash">硬伤池复核</option>
+              <option value="A_主力">复审：A_主力</option>
+              <option value="B_备选">复审：B_备选</option>
+              <option value="C_干净高音">复审：C_干净高音</option>
+              <option value="Trash_淘汰">复审：Trash_淘汰</option>
+              <option value="unreviewed_ai_clean">未审 + AI 推荐收</option>
+              <option value="ai_keep">AI 建议：主力/高音</option>
+              <option value="ai_trash">AI 建议：淘汰</option>
+              <option value="ai_analyzed">全部已 AI 诊断</option>
+              <option value="reverb_high">CPU 高危混响 (≥40分)</option>
+              <option value="ext_bad">外部模型高危</option>
+              <option value="all">全部切片</option>
+            </select>
+
+            <select id="revSortSelect" class="select-input input-sm rcb-select-sort" title="队列排序方式">
+              <option value="rel_path">按文件名</option>
+              <option value="song_group">按歌曲分组</option>
+              <option value="reverb_desc">按混响风险从高到低</option>
+            </select>
+
+            <div class="group-step-wrap">
+              <button id="btnPrevGroup" class="btn btn-icon btn-icon-xs" type="button" title="上一首歌分组" aria-label="上一组"><svg class="ico ico-xs"><use href="#ico-chev-l"/></svg></button>
+              <select id="revGroupSelect" class="select-input input-sm rcb-select-group" title="筛选特定歌曲分组">
+                <option value="">全部歌曲分组</option>
+              </select>
+              <button id="btnNextGroup" class="btn btn-icon btn-icon-xs" type="button" title="下一首歌分组" aria-label="下一组"><svg class="ico ico-xs"><use href="#ico-chev-r"/></svg></button>
+            </div>
+
+            <div class="search-field rcb-search">
+              <svg class="ico ico-xs search-field-ico"><use href="#ico-search"/></svg>
+              <input id="revSearchInput" class="text-input input-sm" type="text" placeholder="筛文件名...">
+            </div>
+          </div>
+
+          <div class="rcb-actions">
+            <!-- Compact Integrated Reference Anchor Cluster -->
+            <div class="rcb-anchor-cluster" title="盲审防听麻标准参考音：随时按 Q 试听对比，绝不影响训练集归类">
+              <svg class="ico ico-xs ico-cyan"><use href="#ico-target"/></svg>
+              <span id="anchorPlayBadge" class="badge badge-muted">未设参考音</span>
+              <button id="btnPlayAnchor0" class="btn btn-ghost btn-xs" type="button" title="试听参考音 1">1</button>
+              <button id="btnPlayAnchor1" class="btn btn-ghost btn-xs" type="button" title="试听参考音 2">2</button>
+              <button id="btnToggleAnchorInputs" class="btn btn-ghost btn-xs" type="button" title="展开或收起参考音 WAV 路径设置">路径 ▾</button>
+            </div>
+
+            <span class="rcb-sep" aria-hidden="true"></span>
+
+            <label class="switch-inline" title="勾选后，按 1/2/3/4 打标或切条时自动播放下一条">
+              <input id="chkAutoPlay" type="checkbox" checked>
+              <span class="switch-track"></span>
+              <span class="switch-label">自动播</span>
+            </label>
+
+            <button id="btnRevOpenAiBatch" class="btn btn-secondary btn-xs" type="button" title="批量让 Gemini 决策模型抽样预审歌曲或当前队列">
+              <svg class="ico ico-xs"><use href="#ico-sparkles"/></svg><span>批量AI</span>
+            </button>
+            <button id="btnTrashGroup" class="btn btn-danger-ghost btn-xs" type="button" title="一键把当前这首歌（同 song_group）的全部切片标为 Trash_淘汰（绝不删原文件，可随时取消拉黑）">整组淘汰</button>
+            <button id="btnFocusMode" class="btn btn-accent btn-xs" type="button" title="按 F 进入专注审听模式，放大波形与打标键">
+              <svg class="ico ico-xs"><use href="#ico-maximize"/></svg><span>专注</span><kbd>F</kbd>
+            </button>
+          </div>
+        </div>
+
+        <!-- Collapsible Reference Anchor Path Drawer -->
+        <div id="anchorInputsWrap" class="anchor-drawer hidden">
+          <div class="anchor-inputs">
+            <div class="path-picker-row">
+              <span class="anchor-slot-tag">参考音 1</span>
+              <input id="anchorInput0" class="text-input input-sm" type="text" placeholder="最满意的本音样板 .wav（也可在播放器右上角一键设为参考音 1）">
+              <button class="btn btn-secondary btn-xs btn-pick-path" data-target="anchorInput0" data-mode="file" data-kind="wav" data-title="选择标准参考音 1 (.wav)" type="button">选 WAV</button>
+            </div>
+            <div class="path-picker-row">
+              <span class="anchor-slot-tag">参考音 2</span>
+              <input id="anchorInput1" class="text-input input-sm" type="text" placeholder="可选：另一段音区样板，按 Q 轮流对比">
+              <button class="btn btn-secondary btn-xs btn-pick-path" data-target="anchorInput1" data-mode="file" data-kind="wav" data-title="选择标准参考音 2 (.wav)" type="button">选 WAV</button>
+              <button id="btnSaveAnchors" class="btn btn-primary btn-xs" type="button">保存</button>
+            </div>
+          </div>
+        </div>
+        <audio id="anchorAudio" preload="auto" class="hidden"></audio>
+      </div>
+
+      <!-- Review Stage + Queue Sidebar -->
+      <div class="review-layout">
+        <!-- Primary Blind Review Stage -->
+        <div class="card review-stage">
+          <div id="revEmptyMsg" class="rev-empty hidden">
+            <h3 id="revEmptyTitle">当前筛选队列为空</h3>
+            <p id="revEmptyHint">可切换上方的「队列」或「歌曲分组」，或回到「01 预排雷看板」先执行扫描。</p>
+            <div id="revEmptyActions" class="btn-row hidden" style="justify-content:center;margin-top:12px">
+              <button id="btnRevEmptyShowGroupAll" class="btn btn-secondary btn-sm" type="button">查看这首歌的全部切片</button>
+              <button id="btnRevEmptyRestoreGroup" class="btn btn-primary btn-sm" type="button">取消这首歌拉黑（恢复未审）</button>
+            </div>
+          </div>
+
+          <div id="revStageContent" class="rev-stage-inner">
+            <!-- Clip Header -->
+            <div class="clip-header">
+              <div class="clip-header-left">
+                <div class="clip-title-row">
+                  <span id="clipIndexBadge" class="badge badge-muted mono">0 / 0</span>
+                  <h2 id="clipFilename" class="clip-filename">--</h2>
+                </div>
+                <div class="clip-sub-row">
+                  <span>分组 <strong id="clipGroup">--</strong></span>
+                  <span class="sep">/</span>
+                  <code id="clipRelPath" class="clip-relpath">--</code>
+                </div>
+              </div>
+              <div class="clip-badges">
+                <span id="clipAutoBadge" class="badge">--</span>
+                <span id="clipHumanBadge" class="badge">--</span>
+              </div>
+            </div>
+
+            <!-- Machine Quarantine Reason (Conditional) -->
+            <div id="clipReasonsBox" class="reasons-box hidden"></div>
+
+            <!-- Gemini Decisions Copilot Box (Conditional) -->
+            <div id="clipAiBox" class="ai-box hidden">
+              <div class="ai-box-head">
+                <div class="ai-box-badges">
+                  <span class="ai-tag"><svg class="ico ico-xs"><use href="#ico-sparkles"/></svg>Gemini 决策建议</span>
+                  <span id="clipAiLabelBadge" class="badge badge-info">--</span>
+                  <span id="clipAiRiskPills" class="ai-risk-pills"></span>
+                </div>
+                <div class="ai-box-actions">
+                  <button id="btnAcceptAiLabel" class="btn btn-primary btn-xs" type="button" title="直接采用 Gemini 建议的标签并自动跳下一条">采纳并下一条</button>
+                  <button id="btnReaskAiClip" class="btn btn-secondary btn-xs" type="button" title="重新请求 Gemini 分析这条切片">重测</button>
+                  <button id="btnOpenAiScoreHelp" class="btn btn-ghost btn-xs" type="button" title="查看决策模型各项分值与概率含义">? 分值说明</button>
+                </div>
+              </div>
+              <div id="clipAiReasonText" class="ai-box-reason">--</div>
+              <div id="clipAiProbsBar" class="ai-probs-bar hidden"></div>
+            </div>
+
+            <!-- Compact Unified 7-Cell Acoustic Telemetry HUD (incl. CPU S/M Reverb Radar) -->
+            <div class="telemetry-hud">
+              <div class="tele-cell" id="teleCellDur">
+                <span class="tele-label">时长 / 静音</span>
+                <strong id="mDuration" class="tele-val">--</strong>
+                <span id="mSilence" class="tele-sub">--</span>
+              </div>
+              <div class="tele-cell" id="teleCellF0">
+                <span class="tele-label">中位基频 F0</span>
+                <strong id="mF0" class="tele-val">--</strong>
+                <span id="mF0Note" class="tele-sub">--</span>
+              </div>
+              <div class="tele-cell" id="teleCellHf">
+                <span class="tele-label">有效高频上限</span>
+                <strong id="mHf" class="tele-val">--</strong>
+                <span id="mHfTier" class="tele-sub">--</span>
+              </div>
+              <div class="tele-cell" id="teleCellActive">
+                <span class="tele-label">有效发声</span>
+                <strong id="mActive" class="tele-val">--</strong>
+                <span id="mVoiced" class="tele-sub">--</span>
+              </div>
+              <div class="tele-cell" id="teleCellPeak">
+                <span class="tele-label">峰值 / 削波</span>
+                <strong id="mPeak" class="tele-val">--</strong>
+                <span id="mClipRun" class="tele-sub">--</span>
+              </div>
+              <div class="tele-cell" id="teleCellReverb" title="CPU 单声道/立体声混响与回音雷达（先在看板点「极速补扫混响」即可看到全量评分）">
+                <span class="tele-label">混响 / 回音雷达</span>
+                <strong id="mSideMid" class="tele-val">--</strong>
+                <span id="mTailDecay" class="tele-sub">--</span>
+              </div>
+              <div class="tele-cell" id="teleCellPc">
+                <span class="tele-label">外部 PC / 格式</span>
+                <strong id="mPc" class="tele-val">--</strong>
+                <span id="mSr" class="tele-sub">--</span>
+              </div>
+            </div>
+
+            <!-- Mastering-Grade DAW Canvas Waveform Player -->
+            <div class="daw-player">
+              <div class="daw-top-bar">
+                <div class="daw-status-left">
+                  <span id="playerStateBadge" class="badge badge-muted">就绪</span>
+                  <span id="dawTimeDisplay" class="daw-time">00:00.00 / 00:00.00</span>
+                  <span class="daw-legend-inline">
+                    <span class="dl-item"><i class="dl-swatch dl-rms"></i>RMS/峰值</span>
+                    <span class="dl-item"><i class="dl-swatch dl-sil"></i>首尾静音</span>
+                    <span class="dl-item"><i class="dl-swatch dl-clip"></i>削波</span>
+                  </span>
+                </div>
+                <div class="daw-top-right">
+                  <div class="daw-view-pills" id="dawViewPills" title="快捷键 S 切换视图：双图（上波形 + 下语谱图）/ 纯波形 / 纯语谱图">
+                    <button class="daw-view-btn active" data-wview="dual" type="button">双图</button>
+                    <button class="daw-view-btn" data-wview="wave" type="button">波形</button>
+                    <button class="daw-view-btn" data-wview="spec" type="button">语谱图</button>
+                  </div>
+                  <div class="daw-view-pills" id="dawSpecMaxPills" title="选择语谱图纵轴频率上限（40k 音频奈奎斯特上限为 20kHz）">
+                    <button class="daw-specmax-btn" data-fmax="12000" type="button">12k</button>
+                    <button class="daw-specmax-btn active" data-fmax="16000" type="button">16k</button>
+                    <button class="daw-specmax-btn" data-fmax="20000" type="button">20k</button>
+                  </div>
+                  <button id="btnSpecPalette" class="btn btn-ghost btn-xs" type="button" title="切换语谱图配色方案（Magma 紫橙 / DAW 冰蓝）">Magma</button>
+                  <button id="btnSetAnchor0" class="btn btn-ghost btn-xs" type="button" title="把当前切片存为「标准参考音 1」：听麻时按 Q 对比洗耳，绝不影响训练集归类">设为参考音 1</button>
+                  <button id="btnSetAnchor1" class="btn btn-ghost btn-xs" type="button" title="把当前切片存为「标准参考音 2」：存满 2 条后按 Q 轮流对比">设为参考音 2</button>
+                </div>
+              </div>
+
+              <div id="waveformStage" class="waveform-stage" title="点击或拖动波形跳转播放位置">
+                <canvas id="waveformCanvas"></canvas>
+                <div id="waveformLoading" class="waveform-loading hidden">波形解码中...</div>
+                <div id="waveformHoverTip" class="waveform-hover-tip hidden">00:00.00</div>
+              </div>
+
+              <div class="daw-transport">
+                <div class="transport-left">
+                  <button id="btnPlayPause" class="btn btn-play-main btn-sm" type="button" title="快捷键 Space：播放或暂停当前切片">
+                    <kbd>Space</kbd><svg class="ico ico-xs"><use href="#ico-play"/></svg><span>播放</span>
+                  </button>
+                  <button id="btnReplay" class="btn btn-secondary btn-sm" type="button" title="快捷键 R：从 0 秒重播当前切片">
+                    <kbd>R</kbd><svg class="ico ico-xs"><use href="#ico-replay"/></svg><span>重播</span>
+                  </button>
+                  <button id="btnToggleAnchor" class="btn btn-secondary btn-sm" type="button" title="快捷键 Q：暂停当前切片并播放标准参考音对比洗耳">
+                    <kbd>Q</kbd><svg class="ico ico-xs"><use href="#ico-target"/></svg><span>听参考音</span>
+                  </button>
+                  <div class="speed-pills" id="speedPills" title="审听倍速（保持原音高不变调）">
+                    <button class="speed-btn active" data-rate="1" type="button">1.0x</button>
+                    <button class="speed-btn" data-rate="1.25" type="button">1.25x</button>
+                    <button class="speed-btn" data-rate="1.5" type="button">1.5x</button>
+                  </div>
+                </div>
+                <div class="transport-right">
+                  <span id="sessionCountBadge" class="session-chip mono" title="本次已审条数与防听麻校准提醒进度（可在设置中修改周期）">已审 0 / 25</span>
+                  <label class="vol-control" title="监听音量（同步控制当前切片与参考音）">
+                    <svg class="ico ico-sm"><use href="#ico-volume"/></svg>
+                    <input id="volSlider" class="vol-slider" type="range" min="0" max="1" step="0.02" value="1">
+                  </label>
+                </div>
+              </div>
+
+              <audio id="clipAudio" preload="auto" class="hidden"></audio>
+            </div>
+
+            <!-- Tactile Hardware-Style Label Action Pads -->
+            <div class="label-actions">
+              <button class="label-btn lb-a" data-label="A_主力" type="button" title="按 1：最满意的自然本音主力，导出时默认全量收录进 train_wavs/">
+                <div class="lb-head">
+                  <kbd>1</kbd>
+                  <span class="lb-dest dest-train">进训练集</span>
+                </div>
+                <span class="lb-title">A_主力</span>
+                <span class="lb-hint">自然本音核心 · 默认全收</span>
+              </button>
+              <button class="label-btn lb-b" data-label="B_备选" type="button" title="按 2：次优备选。默认不导出；时长不够时可在导出页合并收纳">
+                <div class="lb-head">
+                  <kbd>2</kbd>
+                  <span class="lb-dest dest-standby">备用可选</span>
+                </div>
+                <span class="lb-title">B_备选</span>
+                <span class="lb-hint">次优备选 · 缺量时补入</span>
+              </button>
+              <button class="label-btn lb-c" data-label="C_干净高音" type="button" title="按 3：干净无电音的好高音。默认全量收录，导出页可按需开启上限压帽">
+                <div class="lb-head">
+                  <kbd>3</kbd>
+                  <span class="lb-dest dest-high">进训练集</span>
+                </div>
+                <span class="lb-title">C_干净高音</span>
+                <span class="lb-hint">无电感好高音 · 可选压帽</span>
+              </button>
+              <button class="label-btn lb-d" data-label="Trash_淘汰" type="button" title="按 4（兼容 D / 小键盘 4）：标记淘汰，导出时忽略，绝不删原 WAV">
+                <div class="lb-head">
+                  <kbd>4</kbd>
+                  <span class="lb-dest dest-trash">淘汰不收</span>
+                </div>
+                <span class="lb-title">Trash_淘汰</span>
+                <span class="lb-hint">太实 / 电音 / 瑕疵 · 兼容 D</span>
+              </button>
+            </div>
+
+            <!-- Compact Utility & Shortcut Strip -->
+            <div class="stage-footer">
+              <div class="utility-actions">
+                <button id="btnUndo" class="btn btn-secondary btn-xs" type="button" title="快捷键 Z：撤回上一步打标并退回上一条">
+                  <kbd>Z</kbd><svg class="ico ico-xs"><use href="#ico-undo"/></svg><span>撤回</span>
+                </button>
+                <button id="btnPrev" class="btn btn-secondary btn-xs" type="button" title="快捷键 ←：试听上一条（不改标签）">
+                  <kbd>←</kbd><span>上一条</span>
+                </button>
+                <button id="btnNext" class="btn btn-secondary btn-xs" type="button" title="快捷键 →：试听下一条（不改标签）">
+                  <kbd>→</kbd><span>下一条</span>
+                </button>
+                <button id="btnClearLabel" class="btn btn-ghost btn-xs" type="button" title="清除当前切片的 1/2/3/4 标签，恢复为未审">清标签</button>
+                <button id="btnAiAdviseClip" class="btn btn-accent btn-xs" type="button" title="快捷键 G：发送当前切片给 Gemini 决策模型辅助诊断">
+                  <kbd>G</kbd><svg class="ico ico-xs"><use href="#ico-sparkles"/></svg><span>问 Gemini</span>
+                </button>
+              </div>
+              <div class="shortcut-inline">
+                <span><kbd>1</kbd>-<kbd>4</kbd> 打标</span>
+                <span><kbd>Space</kbd> 播停</span>
+                <span><kbd>R</kbd> 重播</span>
+                <span><kbd>Q</kbd> 参考音</span>
+                <span><kbd>S</kbd> 语谱图</span>
+                <span><kbd>G</kbd> AI</span>
+                <span><kbd>Z</kbd> 撤回</span>
+                <span><kbd>F</kbd> 专注</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Queue Sidebar -->
+        <aside class="card queue-sidebar">
+          <div class="queue-sidebar-head">
+            <div class="queue-title-row">
+              <h3>待审队列</h3>
+              <span id="queueTotalBadge" class="badge badge-muted mono">0 条</span>
+            </div>
+            <div id="hdrMiniStats" class="mini-stats"></div>
+          </div>
+          <div id="queueList" class="queue-list"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: EXPORT ==================== -->
+    <section id="tab-export" class="tab-panel">
+      <!-- Health Check Banner -->
+      <div id="healthCheckPanel" class="card health-card">
+        <div class="card-header">
+          <h3 class="h-with-ico"><svg class="ico ico-good"><use href="#ico-shield"/></svg>出炉体检评估（纯本地规则实时计算 · 不阻断导出）</h3>
+          <span id="healthCheckBadge" class="badge badge-muted">等待预览</span>
+        </div>
+        <div id="healthCheckList" class="health-list">
+          <div class="hint-text" style="margin:0">切换至导出页或调整参数后，将实时评估高音占比、带宽一致性、单曲过拟合与时长健康度。</div>
+        </div>
+      </div>
+
+      <div class="export-two-col">
+        <!-- Export Config Form -->
+        <div class="card">
+          <div class="card-header">
+            <h3>组装配置</h3>
+            <span class="badge badge-good">默认全量导出 · 独立 exports/</span>
+          </div>
+
+          <div class="config-section">
+            <div class="config-section-title">核心池与可选压帽</div>
+            <div class="form-grid">
+              <label class="field field-full">
+                <span>主力唱歌池来源</span>
+                <select id="expMainPool" class="select-input">
+                  <option value="A_主力">仅 A_主力（默认推荐 · 只收按 1 的切片）</option>
+                  <option value="A+B">A_主力 + B_备选（A 不够时长时合并收 1 和 2）</option>
+                  <option value="B_备选">仅 B_备选（只收按 2 的切片）</option>
+                </select>
+              </label>
+
+              <div class="field field-full opt-cap-box">
+                <div class="opt-cap-row">
+                  <label class="switch-inline">
+                    <input id="expEnableMaxDur" type="checkbox">
+                    <span class="switch-track"></span>
+                    <span class="switch-text">
+                      <strong>启用总时长上限截断</strong>
+                      <small>默认关闭 = 全量导出；点下方快捷档位或直接填分钟数</small>
+                    </span>
+                  </label>
+                  <div class="opt-cap-input">
+                    <input id="expMaxMin" class="text-input input-sm mono" type="number" step="0.5" min="1" max="600" value="15.0" disabled>
+                    <span class="unit-tag">分钟</span>
+                  </div>
+                </div>
+                <div class="cap-presets" id="expMaxMinPresets">
+                  <button class="cap-preset-btn active" data-val="0" type="button">不限</button>
+                  <button class="cap-preset-btn" data-val="10" type="button">10 分钟</button>
+                  <button class="cap-preset-btn" data-val="15" type="button">15 分钟</button>
+                  <button class="cap-preset-btn" data-val="30" type="button">30 分钟</button>
+                  <button class="cap-preset-btn" data-val="60" type="button">60 分钟</button>
+                  <button class="cap-preset-btn" data-val="120" type="button">120 分钟</button>
+                </div>
+              </div>
+
+              <div class="field field-full opt-cap-box">
+                <div class="opt-cap-row">
+                  <label class="switch-inline">
+                    <input id="expEnableHighCap" type="checkbox">
+                    <span class="switch-track"></span>
+                    <span class="switch-text">
+                      <strong>启用高音占比上限</strong>
+                      <small>默认关闭；开启后按 <code>min(T_high, T_core·α/(1-α))</code> 压帽</small>
+                    </span>
+                  </label>
+                  <div class="opt-cap-input">
+                    <input id="expHighPct" class="text-input input-sm mono" type="number" step="1" min="0" max="95" value="20" disabled>
+                    <span class="unit-tag">%</span>
+                  </div>
+                </div>
+                <div class="cap-presets" id="expHighPctPresets">
+                  <button class="cap-preset-btn active" data-val="0" type="button">不限</button>
+                  <button class="cap-preset-btn" data-val="15" type="button">15%</button>
+                  <button class="cap-preset-btn" data-val="20" type="button">20%</button>
+                  <button class="cap-preset-btn" data-val="30" type="button">30%</button>
+                  <button class="cap-preset-btn" data-val="50" type="button">50%</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="config-section">
+            <div class="config-section-title">可选无 BGM 说话干声补量</div>
+            <div class="form-grid">
+              <label class="field field-full">
+                <span>纯说话干声目录（留空则不补量）</span>
+                <div class="path-picker-row">
+                  <input id="expSpeechDir" class="text-input" type="text" placeholder="仅当主力唱歌时长低于触发下限时按比例补齐">
+                  <button class="btn btn-secondary btn-sm btn-pick-path" data-target="expSpeechDir" data-mode="directory" data-title="选择无 BGM 纯说话干声文件夹" type="button">
+                    <svg class="ico ico-sm"><use href="#ico-folder"/></svg><span>选目录</span>
+                  </button>
+                </div>
+              </label>
+              <label class="field">
+                <span>补量触发下限 (分钟)</span>
+                <input id="expMinMin" class="text-input mono" type="number" step="0.5" min="0" max="60" value="10.0">
+              </label>
+              <label class="field">
+                <span>说话干声上限 (%)</span>
+                <input id="expSpeechPct" class="text-input mono" type="number" step="1" min="0" max="60" value="25">
+              </label>
+            </div>
+          </div>
+
+          <div class="config-section">
+            <div class="config-section-title">抽样与音频后处理</div>
+            <div class="toggle-stack">
+              <label class="switch-inline">
+                <input id="expBalanced" type="checkbox" checked>
+                <span class="switch-track"></span>
+                <span class="switch-text">
+                  <strong>按歌曲分组均衡抽样</strong>
+                  <small>开启上限截断时尽量均匀覆盖不同 song_group</small>
+                </span>
+              </label>
+              <label class="switch-inline">
+                <input id="expLoudnessNorm" type="checkbox" checked>
+                <span class="switch-track"></span>
+                <span class="switch-text">
+                  <strong>温和响度对齐 (-23.0 LUFS / -1.0 dBFS 峰值保护)</strong>
+                  <small>纯线性增益防削波，严禁任何降噪、EQ 或动态压缩</small>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div class="btn-row" style="margin-top:14px">
+            <button id="btnPreviewExport" class="btn btn-secondary" type="button" title="只做内存试算，不写入硬盘">刷新实时预览</button>
+            <button id="btnRunExport" class="btn btn-primary" type="button" title="按右侧预览方案把成品写入 exports/ 独立目录，自动英文编号，绝不改动原 WAV">
+              <svg class="ico"><use href="#ico-package"/></svg><span>一键组装导出到 exports/</span>
+            </button>
+          </div>
+          <div id="expProgressWrap" class="scan-progress-wrap hidden">
+            <div class="scan-progress-info">
+              <span id="expProgressText">准备导出...</span>
+              <span id="expProgressDetail" class="mono">0 / 0 (0%)</span>
+            </div>
+            <div class="progress-track">
+              <div id="expProgressBar" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+          <p class="hint-text" style="margin-top:10px;margin-bottom:0">
+            输出至独立目录 <code>exports/任务名_时间/train_wavs/</code>（安全英文编号）与 <code>export_summary.json</code>，原始音频 100% 不动。
+          </p>
+        </div>
+
+        <!-- Live Preview & History -->
+        <div class="export-right-col">
+          <div class="card">
+            <div class="card-header">
+              <h3>实时组装预览</h3>
+              <span id="expPreviewStatus" class="badge badge-info">等待预览</span>
+            </div>
+
+            <div id="expWarnings" class="reasons-box hidden"></div>
+
+            <div class="preview-kpis">
+              <div class="pkpi">
+                <span class="pkpi-label">预计训练切片</span>
+                <strong id="preTrainCount" class="pkpi-val">0 条</strong>
+              </div>
+              <div class="pkpi">
+                <span class="pkpi-label">预计训练总时长</span>
+                <strong id="preTrainDur" class="pkpi-val">0.00 分钟</strong>
+              </div>
+            </div>
+
+            <div id="expModeSummary" class="mode-summary-pill">当前模式：全量导出人耳通过切片（不截断）</div>
+
+            <div class="preview-section">
+              <h4>成分堆叠配比</h4>
+              <div id="preStackTrack" class="stacked-track" style="margin-bottom:10px"></div>
+              <div id="preBreakdownChart" class="bar-chart"></div>
+            </div>
+
+            <div class="preview-section">
+              <h4>高频带宽分布</h4>
+              <div id="preBwChart" class="bar-chart"></div>
+            </div>
+
+            <div id="preRecBox" class="rec-box">
+              <div class="rec-title">推荐训练采样率：<strong id="preRecSr">--</strong></div>
+              <p id="preRecReason" class="rec-reason">--</p>
+            </div>
+          </div>
+
+          <div id="exportResultCard" class="card hidden">
+            <div class="card-header">
+              <h3>最新导出完成</h3>
+              <div class="header-right-cluster">
+                <button id="btnOpenExportDir" class="btn btn-secondary btn-xs" type="button" title="在 Windows 资源管理器中打开本次导出目录">
+                  <svg class="ico ico-xs"><use href="#ico-external"/></svg><span>打开导出目录</span>
+                </button>
+                <span class="badge badge-good">成功</span>
+              </div>
+            </div>
+            <div class="export-result-body">
+              <div>输出目录：<code id="expOutDir" class="meta-path"></code></div>
+              <div id="expOutStats" class="hint-text" style="margin-top:8px"></div>
+              <div id="expOutLogs" class="reasons-box hidden"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>历史导出记录</h3>
+              <span id="expHistoryCount" class="badge badge-muted mono">0 次</span>
+            </div>
+            <div id="expHistoryList" class="history-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: SEPARATED VOCAL STEM INSPECTOR ==================== -->
+    <section id="tab-stems" class="tab-panel">
+      <!-- Session Picker Strip -->
+      <div class="card">
+        <div class="card-header">
+          <h3 class="h-with-ico"><svg class="ico ico-cyan"><use href="#ico-music"/></svg>干音「混响 / 和声 / 伴奏残留」验毒台</h3>
+          <span class="card-sub">切片前批量筛查 100+ 首 WAV / FLAC / MP3 · 100% 只读保护</span>
+        </div>
+
+        <div class="stem-top-grid">
+          <div class="field">
+            <span>已有验毒批次</span>
+            <div class="inline-edit-row">
+              <select id="stemSessionSelect" class="select-input input-sm">
+                <option value="">-- 请选择或右侧加载干音目录 --</option>
+              </select>
+              <button id="btnDeleteStemSession" class="btn btn-icon btn-icon-danger" type="button" title="仅删除验毒记录 JSON，绝不删除原干音" aria-label="删除批次">
+                <svg class="ico ico-sm"><use href="#ico-trash"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span>加载刚分离的整首干音目录（如 UVR5 / RoFormer 输出目录）</span>
+            <div class="path-picker-row">
+              <input id="stemNewDirInput" class="text-input input-sm" type="text" placeholder="例如：D:\separated_vocals">
+              <button class="btn btn-secondary btn-sm btn-pick-path" data-target="stemNewDirInput" data-mode="directory" data-title="选择刚分离完成的整首干音文件夹" type="button">
+                <svg class="ico ico-sm"><use href="#ico-folder"/></svg><span>选目录</span>
+              </button>
+              <input id="stemNewNameInput" class="text-input input-sm" style="max-width:150px" type="text" placeholder="备注名(可选)">
+              <button id="btnCreateStemSession" class="btn btn-primary btn-sm" type="button">加载目录</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Empty Notice -->
+      <div id="stemEmptyNotice" class="card stem-empty-card">
+        <div class="empty-emblem" style="margin:0 auto 14px">
+          <svg class="ico ico-lg"><use href="#ico-music"/></svg>
+        </div>
+        <h3>选择或加载一个分离后的干音文件夹</h3>
+        <p class="hint-text" style="max-width:560px;margin:6px auto 0">
+          先用 CPU 物理预扫算出每首歌的立体声 S/M 旁侧比与尾音衰减，再由 Gemini 决策模型批量检出混响、和声与伴奏残留，只复制干净曲目进入切片环节。
+        </p>
+      </div>
+
+      <div id="stemMainPanel" class="hidden">
+        <!-- Runner & Table Unified Workbench -->
+        <div class="card">
+          <div class="stem-runner-bar">
+            <div class="stem-runner-left">
+              <button id="btnStemScanCpu" class="btn btn-primary btn-sm" type="button" title="纯本地快速扫描全部歌曲，计算时长、高频上限、立体声 S/M 比和尾音衰减">
+                <svg class="ico ico-sm"><use href="#ico-cpu"/></svg><span>1. CPU 物理预扫</span>
+              </button>
+              <label class="inline-label" title="智能摘要保留完整左右声道差异、只取3段高能区+尾音约35秒（省85%额度）">送检模式
+                <select id="stemAiModeSelect" class="select-input input-sm">
+                  <option value="smart_digest">35s 立体声精华摘要（省 85% 额度 · 推荐）</option>
+                  <option value="full_track">完整整首上传（覆盖全曲副歌/尾奏）</option>
+                </select>
+              </label>
+              <label class="inline-label">并发
+                <select id="stemConcurrencySelect" class="select-input input-sm" style="min-width:60px" title="50K TPM 免费层推荐 2 并发，后端会自动滑动窗口控速">
+                  <option value="1">1</option>
+                  <option value="2" selected>2</option>
+                  <option value="3">3</option>
+                  <option value="5">5</option>
+                </select>
+              </label>
+              <label class="switch-inline" title="仅对尚未跑过 Gemini 的歌曲送检">
+                <input id="chkStemSkipDone" type="checkbox" checked>
+                <span class="switch-track"></span>
+                <span class="switch-label">跳过已检</span>
+              </label>
+            </div>
+            <div class="stem-runner-right">
+              <button id="btnStemStartAi" class="btn btn-accent btn-sm" type="button">
+                <svg class="ico ico-sm"><use href="#ico-sparkles"/></svg><span>2. 启动 Gemini 验毒</span>
+              </button>
+              <button id="btnStemStopAi" class="btn btn-danger-ghost btn-sm hidden" type="button">停止</button>
+              <button id="btnOpenCleanStemExport" class="btn btn-good btn-sm" type="button" title="只把干净干音复制到独立新文件夹并生成质检报表（绝不改动源文件）">
+                <svg class="ico ico-sm"><use href="#ico-package"/></svg><span>复制干净干音...</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="stemWorkProgressWrap" class="scan-progress-wrap hidden">
+            <div class="scan-progress-info">
+              <span id="stemWorkStatusText">准备中...</span>
+              <span id="stemWorkStatusDetail" class="mono">0 / 0 (0%)</span>
+            </div>
+            <div class="progress-track">
+              <div id="stemWorkProgressBar" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="stem-divider"></div>
+
+          <div class="stem-filter-bar">
+            <div class="pill-tabs" id="stemFilterTabs">
+              <button class="pill-tab active" data-sfilter="all" type="button">全部 <span class="mono" id="sCntAll">0</span></button>
+              <button class="pill-tab" data-sfilter="uninspected" type="button">未检 <span class="mono" id="sCntUn">0</span></button>
+              <button class="pill-tab pill-tab-good" data-sfilter="keep_clean" type="button">干净 <span class="mono" id="sCntKeep">0</span><span class="pill-dur mono" id="sDurKeep"></span></button>
+              <button class="pill-tab pill-tab-warn" data-sfilter="caution_partial" type="button">微混/局部 <span class="mono" id="sCntCaution">0</span><span class="pill-dur mono" id="sDurCaution"></span></button>
+              <button class="pill-tab pill-tab-danger" data-sfilter="reject_dirty" type="button">拉黑 <span class="mono" id="sCntReject">0</span><span class="pill-dur mono" id="sDurReject"></span></button>
+            </div>
+            <div class="stem-filter-right">
+              <select id="stemSortSelect" class="select-input input-sm stem-sort-select" title="排序方式：按混响或 S/M 降序可把最脏的歌顶到最前">
+                <option value="name">排序：文件名</option>
+                <option value="reverb_desc">排序：混响评分 高→低</option>
+                <option value="sm_desc">排序：S/M 旁侧比 高→低</option>
+                <option value="tail_desc">排序：尾音残响 高→低</option>
+                <option value="dur_desc">排序：时长 长→短</option>
+              </select>
+              <div class="search-field" style="width:195px">
+                <svg class="ico ico-sm search-field-ico"><use href="#ico-search"/></svg>
+                <input id="stemSearchInput" class="text-input input-sm" type="text" placeholder="搜索文件名或结论...">
+              </div>
+              <div class="stem-batch-btns">
+                <button id="btnStemBatchKeep" class="btn btn-good-ghost btn-xs" type="button" title="将当前表格筛选出的全部曲目标为人工「保留」">批量保留</button>
+                <button id="btnStemBatchReject" class="btn btn-danger-ghost btn-xs" type="button" title="将当前表格筛选出的全部曲目标为人工「拉黑」">批量拉黑</button>
+                <button id="btnStemBatchReset" class="btn btn-ghost btn-xs" type="button" title="清除当前表格筛选出的全部人工覆盖，恢复跟随 AI 建议">清覆盖</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="stemExportBanner" class="stem-export-banner hidden">
+            <span class="h-with-ico"><svg class="ico ico-good"><use href="#ico-package"/></svg><span id="stemExportBannerText">已复制干净干音</span></span>
+            <button id="btnOpenCleanStemDir" class="btn btn-secondary btn-xs" type="button">
+              <svg class="ico ico-xs"><use href="#ico-external"/></svg><span>打开输出目录</span>
+            </button>
+          </div>
+
+          <div class="stem-audition-bar">
+            <div class="stem-audition-label">
+              <svg class="ico ico-sm ico-cyan"><use href="#ico-headphones"/></svg>
+              <span id="stemNowPlaying" class="mono">点击表格「原曲」或「35s」试听复核</span>
+            </div>
+            <audio id="stemAudioPlayer" controls class="stem-audio-ctrl"></audio>
+          </div>
+
+          <div class="table-wrap" style="max-height:520px">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="min-width:190px">干音文件 / 规格</th>
+                  <th style="min-width:165px">CPU 声学指纹</th>
+                  <th style="min-width:210px">Gemini 混响 / 和声 / 残留</th>
+                  <th>决策听感结论</th>
+                  <th style="min-width:142px">人工裁决</th>
+                  <th style="min-width:168px;text-align:right">试听 / 操作</th>
+                </tr>
+              </thead>
+              <tbody id="stemTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: FINAL TRAINING DATASET PACKER (CONSOLE + VISUAL STAGE) ==================== -->
+    <section id="tab-packer" class="tab-panel">
+      <div class="pk-workbench">
+        <!-- ==================== LEFT COLUMN: SETTINGS & CONTROL CONSOLE ==================== -->
+        <aside class="pk-console-col" aria-label="参数设置控制台">
+          <div class="pk-console-shell">
+            <div class="pk-console-head">
+              <div class="pk-console-title">
+                <span class="pk-zone-pill pk-zone-pill-ctrl">设置区</span>
+                <h3>参数设置控制台</h3>
+              </div>
+              <button id="pkBtnRefreshSources" class="btn btn-ghost btn-xs" type="button" title="重新扫描任务池与 exports/ 下的 export_summary.json">
+                <svg class="ico ico-xs"><use href="#ico-refresh"/></svg><span>刷新源</span>
+              </button>
+            </div>
+
+            <div class="pk-console-body">
+              <!-- STEP 1: Data Source -->
+              <div class="pk-step-block">
+                <div class="pk-step-head">
+                  <span class="pk-step-num">1</span>
+                  <span class="pk-step-title">选择数据源</span>
+                </div>
+
+                <div class="pk-seg-tabs pk-seg-full" id="pkSourceTypeTabs" role="tablist">
+                  <button class="pk-seg-btn active" data-src="export_summary" type="button">导出包二次分析</button>
+                  <button class="pk-seg-btn" data-src="task" type="button">审核任务池</button>
+                </div>
+
+                <!-- Source A: export_summary.json -->
+                <div id="pkSourceExportPanel" class="pk-ctrl-stack">
+                  <select id="pkExportSummarySelect" class="select-input input-sm" style="width:100%" title="选择 exports/ 目录下已生成的 export_summary.json"></select>
+                  <div class="pk-inline-row">
+                    <input id="pkExportSummaryPath" class="text-input input-sm mono" style="flex:1;min-width:0" type="text" placeholder="或粘贴 / 浏览 export_summary.json">
+                    <button id="pkBtnPickSummary" class="btn btn-secondary btn-xs" type="button" title="浏览本地 export_summary.json">
+                      <svg class="ico ico-xs"><use href="#ico-file"/></svg><span>浏览</span>
+                    </button>
+                    <button id="pkBtnLoadSummary" class="btn btn-primary btn-xs" type="button">载入</button>
+                  </div>
+                  <div class="pk-ctrl-hint">直接复用现成指标与已对齐响度的 WAV，导出时无损 <code>copy2</code> 复制。</div>
+                </div>
+
+                <!-- Source B: Task Pool -->
+                <div id="pkSourceTaskPanel" class="pk-ctrl-stack hidden">
+                  <div class="pk-inline-row">
+                    <select id="pkTaskSelect" class="select-input input-sm" style="flex:1;min-width:0" title="选择人工审核任务"></select>
+                    <button id="pkBtnLoadTask" class="btn btn-primary btn-xs" type="button">载入</button>
+                  </div>
+                  <div class="pk-label-checks" id="pkLabelChecks">
+                    <label class="pk-chk-pill">
+                      <input type="checkbox" value="A_主力" checked>
+                      <span class="badge badge-good">A_主力</span>
+                      <span class="mono pk-lbl-stat" data-lbl="A_主力">0条</span>
+                    </label>
+                    <label class="pk-chk-pill">
+                      <input type="checkbox" value="B_备选">
+                      <span class="badge badge-info">B_备选</span>
+                      <span class="mono pk-lbl-stat" data-lbl="B_备选">0条</span>
+                    </label>
+                    <label class="pk-chk-pill">
+                      <input type="checkbox" value="C_干净高音" checked>
+                      <span class="badge badge-warn">C_干净高音</span>
+                      <span class="mono pk-lbl-stat" data-lbl="C_干净高音">0条</span>
+                    </label>
+                  </div>
+                  <div class="pk-ctrl-hint">只读读取任务过审切片，打包时自动归一化 <code>-23 LUFS / -1 dBFS</code>。</div>
+                </div>
+
+                <div id="pkSourceWarnings" class="reasons-box hidden" style="margin-top:6px"></div>
+              </div>
+
+              <!-- STEP 2: Pre-Filters -->
+              <div class="pk-step-block">
+                <div class="pk-step-head">
+                  <span class="pk-step-num">2</span>
+                  <span class="pk-step-title">前置过滤（实时刷新右侧图表）</span>
+                </div>
+
+                <div class="pk-field-block">
+                  <div class="pk-field-top">
+                    <span>高频带宽下限</span>
+                    <div class="opt-cap-input">
+                      <input id="pkMinHfInput" class="text-input input-sm mono" type="number" step="100" min="0" max="24000" value="0" style="width:84px">
+                      <span class="unit-tag">Hz</span>
+                    </div>
+                  </div>
+                  <div class="cap-presets" id="pkMinHfPresets">
+                    <button class="cap-preset-btn active" data-hz="0" data-exc="0" type="button">全部不限</button>
+                    <button class="cap-preset-btn" data-hz="15000" data-exc="0" type="button">&gt;= 15 kHz (推荐 40k)</button>
+                    <button class="cap-preset-btn" data-hz="16000" data-exc="1" type="button">&gt; 16 kHz (极纯)</button>
+                  </div>
+                </div>
+
+                <div class="opt-cap-box pk-compact-box">
+                  <div class="opt-cap-row">
+                    <label class="switch-inline">
+                      <input id="pkEnableDurFilter" type="checkbox">
+                      <span class="switch-track"></span>
+                      <span class="switch-text">
+                        <strong>限制切片时长</strong>
+                        <small>默认关闭，完整保留 1~2s 短句</small>
+                      </span>
+                    </label>
+                  </div>
+                  <div class="pk-dur-inputs" style="margin-top:7px">
+                    <span class="unit-tag">范围</span>
+                    <input id="pkMinDur" class="text-input input-sm mono" type="number" step="0.1" min="0" max="30" value="1.0" disabled style="width:66px">
+                    <span class="unit-tag">~</span>
+                    <input id="pkMaxDur" class="text-input input-sm mono" type="number" step="0.5" min="0.5" max="60" value="12.0" disabled style="width:66px">
+                    <span class="unit-tag">秒</span>
+                  </div>
+                </div>
+
+                <div class="pk-song-link-bar">
+                  <div class="pk-filter-song-note">
+                    <span>歌曲勾选：</span>
+                    <strong id="pkFilterSongNote" class="mono">全部已选</strong>
+                  </div>
+                  <button id="pkBtnJumpSongs" class="btn btn-ghost btn-xs" type="button">去勾歌 →</button>
+                </div>
+              </div>
+
+              <!-- STEP 3: Target Duration & F0 Sampling Ratio -->
+              <div class="pk-step-block">
+                <div class="pk-step-head">
+                  <span class="pk-step-num">3</span>
+                  <span class="pk-step-title">目标时长与 F0 音区配比</span>
+                </div>
+
+                <div class="opt-cap-box pk-compact-box">
+                  <div class="opt-cap-row">
+                    <label class="switch-inline">
+                      <input id="pkUnlimitedDur" type="checkbox">
+                      <span class="switch-track"></span>
+                      <span class="switch-text">
+                        <strong>不限时长 · 全量导出</strong>
+                      </span>
+                    </label>
+                    <div class="opt-cap-input">
+                      <input id="pkTargetMin" class="text-input input-sm mono" type="number" step="1" min="1" max="600" value="50" style="width:68px">
+                      <span class="unit-tag">分钟</span>
+                    </div>
+                  </div>
+                  <div class="cap-presets" id="pkTargetMinPresets" style="margin-top:7px">
+                    <button class="cap-preset-btn" data-min="20" type="button">20m</button>
+                    <button class="cap-preset-btn" data-min="30" type="button">30m</button>
+                    <button class="cap-preset-btn active" data-min="50" type="button">50m</button>
+                    <button class="cap-preset-btn" data-min="60" type="button">60m</button>
+                    <button class="cap-preset-btn" data-min="0" type="button">不限</button>
+                  </div>
+                </div>
+
+                <!-- 3 Sampling Modes -->
+                <div class="pk-mode-cards" id="pkSamplingModeRadios">
+                  <label class="pk-mode-card active" data-mode="balanced_custom">
+                    <input type="radio" name="pkSamplingMode" value="balanced_custom" checked>
+                    <div>
+                      <strong>模式 A：均衡微调（推荐）</strong>
+                      <small>低音尽量全留、高音限 20%、中音自动按原比例填满</small>
+                    </div>
+                  </label>
+                  <label class="pk-mode-card" data-mode="proportional">
+                    <input type="radio" name="pkSamplingMode" value="proportional">
+                    <div>
+                      <strong>模式 B：严格原比例等比缩放</strong>
+                      <small>各 F0 档位严格按过滤后池内占比等比缩放到目标时长</small>
+                    </div>
+                  </label>
+                  <label class="pk-mode-card" data-mode="full">
+                    <input type="radio" name="pkSamplingMode" value="full">
+                    <div>
+                      <strong>模式 C：全量导出</strong>
+                      <small>满足前置过滤条件后不截断、全部打包</small>
+                    </div>
+                  </label>
+                </div>
+
+                <!-- Mode A Per-Zone Policy Controls -->
+                <div id="pkZonePolicyBox" class="pk-zone-policy-box">
+                  <div class="pk-zone-row">
+                    <span class="pk-zone-name" id="pkLblLow">低音 (&lt;250)</span>
+                    <label class="pk-inline-chk">
+                      <input id="pkLowKeepAll" type="checkbox" checked>
+                      <span>全留</span>
+                    </label>
+                    <div class="opt-cap-input">
+                      <input id="pkLowMaxPct" class="text-input input-sm mono" type="number" step="1" min="0" max="100" placeholder="不限" disabled style="width:56px">
+                      <span class="unit-tag">%</span>
+                    </div>
+                  </div>
+
+                  <div class="pk-zone-row" id="pkRowMidLow">
+                    <span class="pk-zone-name">中低 (250~315)</span>
+                    <span class="pk-zone-auto-tag">自动填满</span>
+                    <div class="opt-cap-input">
+                      <input id="pkMidLowMaxPct" class="text-input input-sm mono" type="number" step="1" min="0" max="100" placeholder="自动" style="width:56px">
+                      <span class="unit-tag">%</span>
+                    </div>
+                  </div>
+
+                  <div class="pk-zone-row" id="pkRowMidHigh">
+                    <span class="pk-zone-name">中高 (315~370)</span>
+                    <span class="pk-zone-auto-tag">自动填满</span>
+                    <div class="opt-cap-input">
+                      <input id="pkMidHighMaxPct" class="text-input input-sm mono" type="number" step="1" min="0" max="100" placeholder="自动" style="width:56px">
+                      <span class="unit-tag">%</span>
+                    </div>
+                  </div>
+
+                  <div class="pk-zone-row hidden" id="pkRowMidAdaptive">
+                    <span class="pk-zone-name">中音 ([M-4,M+4])</span>
+                    <span class="pk-zone-auto-tag">自动填满</span>
+                    <div class="opt-cap-input">
+                      <input id="pkMidAdaptiveMaxPct" class="text-input input-sm mono" type="number" step="1" min="0" max="100" placeholder="自动" style="width:56px">
+                      <span class="unit-tag">%</span>
+                    </div>
+                  </div>
+
+                  <div class="pk-zone-row">
+                    <span class="pk-zone-name" id="pkLblHigh">高音 (&gt;370)</span>
+                    <label class="pk-inline-chk">
+                      <input id="pkHighKeepAll" type="checkbox">
+                      <span>全留</span>
+                    </label>
+                    <div class="opt-cap-input">
+                      <input id="pkHighMaxPct" class="text-input input-sm mono" type="number" step="1" min="0" max="100" value="20" style="width:56px">
+                      <span class="unit-tag">%</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Deterministic Seed Control -->
+                <div class="pk-seed-row">
+                  <div class="pk-seed-left">
+                    <span>抽样种子 <code>seed</code></span>
+                    <small>按歌曲分层均匀抽取 · 可复现</small>
+                  </div>
+                  <div class="pk-seed-right">
+                    <input id="pkSeedInput" class="text-input input-sm mono" type="number" step="1" value="42" style="width:66px;text-align:right">
+                    <button id="pkBtnNextSeed" class="btn btn-secondary btn-xs" type="button" title="随机种子 +1 并重新预演">
+                      <svg class="ico ico-xs"><use href="#ico-refresh"/></svg><span>换一批</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- STEP 4: Validation Holdout & Export Options -->
+              <div class="pk-step-block pk-step-last">
+                <div class="pk-step-head">
+                  <span class="pk-step-num">4</span>
+                  <span class="pk-step-title">验证集、保存位置与云端安全命名</span>
+                </div>
+
+                <div class="toggle-stack pk-compact-box">
+                  <div class="opt-cap-row">
+                    <label class="switch-inline">
+                      <input id="pkEnableVal" type="checkbox" checked>
+                      <span class="switch-track"></span>
+                      <span class="switch-text">
+                        <strong>自动扣留验证集 (val_wavs)</strong>
+                        <small>低/中/高不同歌曲且 &gt;=2.5s</small>
+                      </span>
+                    </label>
+                    <div class="opt-cap-input">
+                      <input id="pkValCount" class="text-input input-sm mono" type="number" step="1" min="1" max="30" value="3" style="width:52px">
+                      <span class="unit-tag">条</span>
+                    </div>
+                  </div>
+
+                  <label class="switch-inline">
+                    <input id="pkCreateZip" type="checkbox" checked>
+                    <span class="switch-track"></span>
+                    <span class="switch-text">
+                      <strong>同时打包为 .zip 压缩包</strong>
+                      <small>默认开启，生成在输出根目录同级，直接上传云端训练</small>
+                    </span>
+                  </label>
+
+                  <div class="pk-field-block" style="margin-top:2px">
+                    <div class="pk-field-top">
+                      <span>输出目录（留空 = <code>exports/train_packs/</code>）</span>
+                    </div>
+                    <div class="pk-inline-row">
+                      <input id="pkOutputDir" class="text-input input-sm mono" style="flex:1;min-width:0" type="text" placeholder="默认 exports/train_packs/">
+                      <button id="pkBtnPickOutputDir" class="btn btn-secondary btn-xs" type="button" title="选择自定义打包保存目录">
+                        <svg class="ico ico-xs"><use href="#ico-folder"/></svg><span>浏览</span>
+                      </button>
+                      <button id="pkBtnResetOutputDir" class="btn btn-ghost btn-xs" type="button" title="恢复默认 exports/train_packs/">默认</button>
+                    </div>
+                  </div>
+
+                  <div class="pk-field-block">
+                    <div class="pk-field-top">
+                      <span>英文包名前缀（云端安全 · 留空用 task_id）</span>
+                    </div>
+                    <input id="pkPackPrefix" class="text-input input-sm mono" type="text" placeholder="如 speaker_a（自动拼接 _15k_50m_s42_MMDD_HHMM）">
+                  </div>
+
+                  <!-- Live Output Path & Filename Preview -->
+                  <div class="pk-out-preview">
+                    <div class="pk-out-preview-row">
+                      <span class="pk-out-tag">文件夹</span>
+                      <code id="pkOutPreviewDir" class="mono">--</code>
+                    </div>
+                    <div id="pkOutPreviewZipRow" class="pk-out-preview-row hidden">
+                      <span class="pk-out-tag pk-out-tag-zip">ZIP 包</span>
+                      <code id="pkOutPreviewZip" class="mono">--</code>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sticky Action Footer inside Settings Console -->
+            <div class="pk-console-footer">
+              <div class="pk-console-actions">
+                <button id="pkBtnPreview" class="btn btn-secondary btn-sm" type="button" title="纯内存毫秒级试算，不写硬盘">
+                  <svg class="ico ico-sm"><use href="#ico-scan"/></svg><span>刷新预演</span>
+                </button>
+                <button id="pkBtnExport" class="btn btn-primary btn-sm" style="flex:1" type="button" title="写入 exports/ 独立新目录，绝不覆盖原文件">
+                  <svg class="ico ico-sm"><use href="#ico-package"/></svg><span>一键打包导出</span>
+                </button>
+              </div>
+              <div id="pkProgressWrap" class="scan-progress-wrap hidden" style="margin-top:8px">
+                <div class="scan-progress-info">
+                  <span id="pkProgressText">准备打包...</span>
+                  <span id="pkProgressDetail" class="mono">0 / 0 (0%)</span>
+                </div>
+                <div class="progress-track">
+                  <div id="pkProgressBar" class="progress-fill" style="width: 0%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- ==================== RIGHT COLUMN: VISUAL DATA & CHARTS STAGE ==================== -->
+        <div class="pk-stage-col" aria-label="实时数据与图表展示区">
+          <!-- Stage Header Bar -->
+          <div class="pk-stage-topbar">
+            <div class="pk-stage-title-group">
+              <span class="pk-zone-pill pk-zone-pill-data">数据与图表区</span>
+              <h2 class="pk-stage-title">最终训练数据集体检与预演看板</h2>
+              <span id="pkSourceModeBadge" class="badge badge-info">等待加载数据源</span>
+            </div>
+            <div class="pk-stage-anchors">
+              <a class="pk-anchor-pill" href="#pkSecOverview">① 体检概览</a>
+              <a class="pk-anchor-pill" href="#pkSecCharts">② 声学图表</a>
+              <a class="pk-anchor-pill" href="#pkSecPreview">③ 抽样预演</a>
+              <a class="pk-anchor-pill" href="#pkSecSongs">④ 歌曲与历史</a>
+              <span id="pkPreviewStatus" class="badge badge-muted">等待预览</span>
+            </div>
+          </div>
+
+          <!-- ZONE ①: Health Checks + 6 Overview KPIs -->
+          <div id="pkSecOverview" class="pk-stage-section">
+            <div class="pk-sec-label"><span>① 健康体检预警 &amp; 过滤后池概览</span></div>
+
+            <div id="pkHealthPanel" class="card health-card">
+              <div class="card-header">
+                <h3 class="h-with-ico"><svg class="ico ico-good"><use href="#ico-shield"/></svg>数据集健康体检（纯本地规则 · 不阻断导出）</h3>
+                <span id="pkHealthBadge" class="badge badge-muted">等待加载</span>
+              </div>
+              <div id="pkHealthList" class="health-list">
+                <div class="hint-text" style="margin:0">在左侧选择数据源后，此处实时显示带宽双峰冲突、采样率建议、高音占比、单曲权重与总时长体检。</div>
+              </div>
+            </div>
+
+            <div class="pk-kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label">可用切片条数</div>
+                <div id="pkKpiCount" class="kpi-value mono">--</div>
+                <div id="pkKpiCountSub" class="kpi-sub mono">底池 -- 条</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">可用总时长</div>
+                <div id="pkKpiDur" class="kpi-value mono">--</div>
+                <div id="pkKpiDurSub" class="kpi-sub mono">底池 -- 分钟</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">覆盖歌曲数</div>
+                <div id="pkKpiSongs" class="kpi-value mono">--</div>
+                <div id="pkKpiSongsSub" class="kpi-sub mono">底池 -- 首</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">单曲最大占比</div>
+                <div id="pkKpiTopSong" class="kpi-value mono">--</div>
+                <div id="pkKpiTopSongSub" class="kpi-sub mono">--</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">平均切片时长</div>
+                <div id="pkKpiAvgDur" class="kpi-value mono">--</div>
+                <div id="pkKpiAvgDurSub" class="kpi-sub">当前过滤池均值</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">短切片 (&lt; 2.0s)</div>
+                <div id="pkKpiShort" class="kpi-value mono">--</div>
+                <div id="pkKpiShortSub" class="kpi-sub mono">条数 --% · 时长 --%</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ZONE ②: Acoustic Distribution Charts -->
+          <div id="pkSecCharts" class="pk-stage-section">
+            <div class="pk-sec-label"><span>② 声学分布图表（高频带宽 &amp; F0 音高）</span></div>
+
+            <div class="pk-two-col">
+              <!-- Left Chart: HF Bandwidth -->
+              <div class="card card-compact">
+                <div class="card-header">
+                  <h3>高频带宽分布</h3>
+                  <div class="pk-seg-tabs pk-seg-sm" id="pkBwViewTabs">
+                    <button class="pk-seg-btn active" data-bwview="bins" type="button">5 档分布</button>
+                    <button class="pk-seg-btn" data-bwview="songs" type="button">按歌曲聚合</button>
+                  </div>
+                </div>
+
+                <div id="pkBwBinsPane">
+                  <div class="pk-mini-metrics" id="pkBwQuickStats">
+                    <span class="pk-chip">中位 <strong id="pkBwMedian" class="mono">--</strong></span>
+                    <span class="pk-chip">P95 <strong id="pkBwP95" class="mono">--</strong></span>
+                    <span class="pk-chip">最高 <strong id="pkBwMax" class="mono">--</strong></span>
+                    <span class="pk-chip">&lt;=14k <strong id="pkBwLe14" class="mono">--</strong></span>
+                    <span class="pk-chip">&gt;=15k <strong id="pkBwGe15" class="mono">--</strong></span>
+                  </div>
+                  <div id="pkBwStack" class="stacked-track" style="margin-bottom:10px"></div>
+                  <div id="pkBwChart" class="bar-chart"></div>
+                  <div id="pkRecSrBox" class="rec-box" style="margin-top:12px">
+                    <div class="rec-title">采样率推荐：<strong id="pkRecSrVal">--</strong></div>
+                    <p id="pkRecSrReason" class="rec-reason">--</p>
+                  </div>
+                </div>
+
+                <div id="pkBwSongsPane" class="hidden">
+                  <div id="pkBwSongTierStrip" class="pk-mini-metrics" style="margin-bottom:8px"></div>
+                  <div class="hint-text" style="margin:0 0 8px">按中位高频带宽升序排列，整首锁定低带宽（如 <code>13125 Hz</code>）的歌曲置顶标红。</div>
+                  <div class="table-wrap pk-bw-song-wrap">
+                    <table class="data-table pk-compact-table">
+                      <thead>
+                        <tr>
+                          <th>歌曲分组</th>
+                          <th>中位带宽 (范围)</th>
+                          <th>条数 / 时长</th>
+                          <th style="text-align:right">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody id="pkBwSongsBody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Chart: F0 Pitch -->
+              <div class="card card-compact">
+                <div class="card-header">
+                  <h3>F0 音高分布</h3>
+                  <div class="pk-seg-tabs pk-seg-sm" id="pkF0ModeTabs">
+                    <button class="pk-seg-btn active" data-f0mode="fixed" type="button">固定四档</button>
+                    <button class="pk-seg-btn" data-f0mode="adaptive" type="button">自适应 M±4</button>
+                  </div>
+                </div>
+
+                <div class="pk-f0-metrics">
+                  <div class="pk-f0-stat pk-f0-stat-main">
+                    <span>中位 F0</span>
+                    <strong id="pkF0Med" class="mono">--</strong>
+                  </div>
+                  <div class="pk-f0-stat">
+                    <span>P5 / P10</span>
+                    <strong id="pkF0LowP" class="mono">--</strong>
+                  </div>
+                  <div class="pk-f0-stat">
+                    <span>P90 / P95</span>
+                    <strong id="pkF0HighP" class="mono">--</strong>
+                  </div>
+                  <div class="pk-f0-stat">
+                    <span>最低 / 最高</span>
+                    <strong id="pkF0MinMax" class="mono">--</strong>
+                  </div>
+                </div>
+
+                <div id="pkF0AdaptiveHint" class="mode-summary-pill hidden" style="margin-bottom:10px"></div>
+
+                <div id="pkF0Stack" class="stacked-track" style="margin-bottom:10px"></div>
+                <div id="pkF0Chart" class="bar-chart"></div>
+
+                <div id="pkF0ThreeWayPill" class="pk-ratio-strip" style="margin-top:12px">
+                  <span>三段合并占比（低 : 中 : 高）</span>
+                  <strong id="pkF0ThreeWayText" class="mono">--</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ZONE ③: Dry-Run Preview, RVC Steps, Val Holdout & Latest Result -->
+          <div id="pkSecPreview" class="pk-stage-section">
+            <div class="pk-sec-label"><span>③ 抽样预演对比 · RVC 训练步数估算 &amp; 验证集留样</span></div>
+
+            <!-- Latest Pack Export Result (revealed right here upon export completion) -->
+            <div id="pkResultCard" class="card pk-result-highlight hidden">
+              <div class="card-header">
+                <h3 class="h-with-ico"><svg class="ico ico-good"><use href="#ico-check"/></svg>最新打包导出完成</h3>
+                <div class="header-right-cluster">
+                  <button id="pkBtnOpenPackDir" class="btn btn-secondary btn-xs" type="button">
+                    <svg class="ico ico-xs"><use href="#ico-external"/></svg><span>打开导出目录</span>
+                  </button>
+                  <span class="badge badge-good">成功</span>
+                </div>
+              </div>
+              <div class="export-result-body">
+                <div>输出目录：<code id="pkOutDir" class="meta-path"></code></div>
+                <div id="pkOutZipRow" class="hidden" style="margin-top:6px">ZIP 压缩包：<code id="pkOutZip" class="meta-path"></code></div>
+                <div id="pkOutStats" class="hint-text" style="margin-top:8px"></div>
+                <div id="pkOutLogs" class="reasons-box hidden"></div>
+              </div>
+            </div>
+
+            <div class="card card-compact pk-preview-card">
+              <div class="pk-preview-split">
+                <!-- Left half: 3-stage comparison table + RVC steps -->
+                <div class="pk-preview-left">
+                  <div class="pk-subhead-row">
+                    <h4>三阶段对比（底池 vs 过滤后 vs 最终抽样）</h4>
+                  </div>
+                  <div class="table-wrap">
+                    <table class="data-table pk-compare-table">
+                      <thead>
+                        <tr>
+                          <th>核心指标</th>
+                          <th>过滤前底池</th>
+                          <th>过滤后可用池</th>
+                          <th class="pk-col-final">最终抽样结果</th>
+                        </tr>
+                      </thead>
+                      <tbody id="pkCompareBody">
+                        <tr><td colspan="4" class="hint-text" style="text-align:center">载入数据源后自动生成三阶段对比</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <!-- RVC Training Steps Estimator Strip -->
+                  <div class="pk-steps-box">
+                    <div class="pk-steps-head">
+                      <strong class="h-with-ico"><svg class="ico ico-sm ico-cyan"><use href="#ico-cpu"/></svg>RVC 训练步数与 BS 综合估算</strong>
+                      <div class="pk-steps-controls">
+                        <button id="pkBtnRecBs" class="pk-rec-bs-btn mono" type="button" title="按总时长、均长、短切片与条数综合推荐的 Batch Size，点击采用">推荐 BS --</button>
+                        <div class="opt-cap-input">
+                          <span class="unit-tag">BS</span>
+                          <input id="pkBatchSize" class="text-input input-sm mono" type="number" step="1" min="1" max="256" value="16" style="width:52px">
+                        </div>
+                        <button id="pkBtnRecEp" class="pk-rec-bs-btn pk-rec-ep-btn mono" type="button" title="按容错封顶步数推算的建议总轮数（含甜点到轻过拟合余量），点击填入">建议 -- ep</button>
+                        <div class="opt-cap-input">
+                          <span class="unit-tag">轮数</span>
+                          <input id="pkTargetEpochs" class="text-input input-sm mono" type="number" step="10" min="1" max="5000" value="200" style="width:60px">
+                          <span class="unit-tag">ep</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div id="pkStepsSummary" class="pk-steps-grid pk-steps-grid-5">
+                      <div class="pk-step-pill"><span>1 Epoch</span><strong id="pkStepsPerEpoch" class="mono">-- 步</strong></div>
+                      <div class="pk-step-pill pk-step-pill-hl"><span id="pkEpochTotalLabel">200 轮总步数</span><strong id="pkEpochTotalSteps" class="mono">-- 步</strong></div>
+                      <div class="pk-step-pill"><span id="pkSweetMinLbl">甜点起点</span><strong id="pkEpoch4k" class="mono">-- ep</strong></div>
+                      <div class="pk-step-pill"><span id="pkSweetMidLbl">甜点核心</span><strong id="pkEpoch5k" class="mono">-- ep</strong></div>
+                      <div class="pk-step-pill"><span id="pkSweetCapLbl">容错封顶</span><strong id="pkEpoch6k" class="mono">-- ep</strong></div>
+                    </div>
+                    <div id="pkStepsRationale" class="pk-steps-rationale">载入数据后将综合总时长、切片均长、歌曲多样性、F0 音域跨度与高频带宽自动估算推荐参数。</div>
+                  </div>
+                </div>
+
+                <!-- Right half: Final F0 distribution + Val holdout list -->
+                <div class="pk-preview-right">
+                  <div class="preview-section">
+                    <div class="pk-subhead-row">
+                      <h4>最终训练集 F0 实际配比</h4>
+                      <span id="pkFinalThreeWay" class="badge badge-good mono">--</span>
+                    </div>
+                    <div id="pkFinalF0Stack" class="stacked-track" style="margin-bottom:8px"></div>
+                    <div id="pkFinalF0Chart" class="bar-chart"></div>
+                  </div>
+
+                  <div class="preview-section" style="margin-bottom:0">
+                    <div class="pk-subhead-row">
+                      <h4>不参训验证集留样 (val_wavs/)</h4>
+                      <span id="pkValSummaryBadge" class="badge badge-muted mono">0 条</span>
+                    </div>
+                    <div id="pkValList" class="pk-val-list">
+                      <div class="hint-text" style="margin:0">开启验证集自动扣留后将在此列出留样明细</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ZONE ④: Interactive Song Table & Pack History -->
+          <div id="pkSecSongs" class="pk-stage-section">
+            <div class="pk-sec-label"><span>④ 歌曲明细表（可排序 / 勾选剔除）与历史打包记录</span></div>
+
+            <div id="pkSongCard" class="card pk-song-card">
+              <div class="card-header">
+                <div class="pk-song-head-left">
+                  <h3>歌曲明细表</h3>
+                  <span id="pkSongSummaryBadge" class="badge badge-muted mono">0 / 0 首已选</span>
+                </div>
+                <div class="pk-song-toolbar">
+                  <div class="pk-seg-tabs pk-seg-sm" id="pkSongFilterTabs">
+                    <button class="pk-seg-btn active" data-sflt="all" type="button">全部</button>
+                    <button class="pk-seg-btn" data-sflt="passing" type="button">通过过滤</button>
+                    <button class="pk-seg-btn" data-sflt="low_bw" type="button">低带宽 &lt;=14k</button>
+                    <button class="pk-seg-btn" data-sflt="excluded" type="button">已踢出</button>
+                  </div>
+                  <input id="pkSongSearch" class="text-input input-sm" type="text" placeholder="搜索歌曲..." style="width:136px">
+                  <button id="pkBtnSongsCheckAll" class="btn btn-ghost btn-xs" type="button">全选</button>
+                  <button id="pkBtnSongsCheckPassing" class="btn btn-ghost btn-xs" type="button">仅选通过</button>
+                  <button id="pkBtnSongsUncheckLowBw" class="btn btn-ghost btn-xs" type="button">踢出 &lt;=14k</button>
+                </div>
+              </div>
+
+              <div class="table-wrap pk-song-table-wrap">
+                <table class="data-table pk-sortable-table">
+                  <thead>
+                    <tr>
+                      <th style="width:40px;text-align:center">
+                        <input id="pkSongMasterCheck" type="checkbox" checked title="全选 / 取消全选当前可见歌曲">
+                      </th>
+                      <th class="pk-th-sort" data-sort="song_group">歌曲分组 <span class="pk-sort-ico"></span></th>
+                      <th class="pk-th-sort" data-sort="count">有效切片数 <span class="pk-sort-ico"></span></th>
+                      <th class="pk-th-sort" data-sort="duration_sec">有效总时长 <span class="pk-sort-ico"></span></th>
+                      <th class="pk-th-sort" data-sort="median_hf_hz">中位带宽 <span class="pk-sort-ico"></span></th>
+                      <th class="pk-th-sort" data-sort="median_f0_hz">中位 F0 <span class="pk-sort-ico"></span></th>
+                      <th class="pk-th-sort" data-sort="median_lufs">中位响度 <span class="pk-sort-ico"></span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="pkSongTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card card-compact">
+              <div class="card-header">
+                <h3>历史按需打包记录</h3>
+                <span id="pkHistoryCount" class="badge badge-muted mono">0 次</span>
+              </div>
+              <div id="pkHistoryList" class="history-list">
+                <div class="hint-text">尚无按需打包记录</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== UNIFIED SETTINGS MODAL ==================== -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div class="settings-modal-head-left">
+          <h3 class="h-with-ico"><svg class="ico"><use href="#ico-settings"/></svg>系统与模型设置</h3>
+          <div class="settings-tabs" role="tablist">
+            <button class="settings-tab active" data-stab="ai" type="button">模型与接口</button>
+            <button class="settings-tab" data-stab="extscorer" type="button">外部打分插件</button>
+            <button class="settings-tab" data-stab="appearance" type="button">外观与主题</button>
+            <button class="settings-tab" data-stab="review" type="button">盲审偏好</button>
+            <button class="settings-tab" data-stab="env" type="button">运行环境</button>
+          </div>
+        </div>
+        <button id="btnCloseSettings" class="btn btn-icon btn-icon-xs" type="button" aria-label="关闭">
+          <svg class="ico ico-sm"><use href="#ico-x"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-body settings-modal-body">
+        <!-- Settings Tab 1: Gemini Decisions API -->
+        <div id="settings-panel-ai" class="settings-panel active">
+          <div class="info-callout">
+            <svg class="ico ico-cyan"><use href="#ico-sparkles"/></svg>
+            <div>默认接入 Google 官方 <strong>Gemini Decisions API</strong>（<code>gemini-decision-2 / 1</code>），System-1 专用决策模型原生听音频直接返回校准概率、<strong>0 输出 Token</strong>，专为高速批量验毒与音频质检打造。</div>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>接口协议类型</span>
+              <select id="aiCfgProtocol" class="select-input">
+                <option value="gemini_decisions">Google Gemini Decisions API（/v1beta/decisions · 官方直连 &amp; CF Worker 反代均选此项 · 推荐）</option>
+                <option value="gemini_native">Google 生成式 REST（:generateContent · 仅通用聊天模型用，不支持决策模型）</option>
+                <option value="openai_compat">OpenAI 兼容聚合站（/v1/chat/completions · OneAPI/NewAPI 等，不支持决策模型）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>请求超时（秒）</span>
+              <input id="aiCfgTimeout" class="text-input mono" type="number" min="15" max="300" step="5" value="90">
+            </label>
+
+            <label class="field field-full">
+              <span>API Base URL</span>
+              <div class="path-picker-row">
+                <input id="aiCfgBaseUrl" class="text-input mono" type="text" placeholder="https://generativelanguage.googleapis.com">
+                <button id="btnResetAiUrl" class="btn btn-secondary btn-sm" type="button" title="重置为 Google 官方地址">官方默认</button>
+              </div>
+              <small class="field-help">填 Google 官方地址或 CF Worker / Nginx 反代域名（只需填到域名，如 <code>https://your-worker.example.com</code>，无需手拼路径）</small>
+              <small id="aiCfgEndpointPreview" class="field-help mono"></small>
+            </label>
+
+            <label class="field field-full">
+              <span>API Key</span>
+              <div class="path-picker-row">
+                <input id="aiCfgApiKey" class="text-input mono" type="password" placeholder="粘贴你的 Gemini Key（留空不变则保留已存密钥）">
+                <span id="aiCfgKeyStatus" class="badge badge-muted">未保存</span>
+              </div>
+              <small class="field-help">仅保存在本地 <code>projects/ai_config.json</code>，绝不上传第三方</small>
+            </label>
+
+            <label class="field field-full">
+              <span>本地网络代理（可选）</span>
+              <div class="path-picker-row">
+                <input id="aiCfgProxyUrl" class="text-input mono" type="text" placeholder="例如：socks5h://127.0.0.1:10808 或 http://127.0.0.1:10809（直连/国内中转留空）">
+                <button id="btnFillLocalSocks" class="btn btn-secondary btn-sm" type="button" title="快速填入 socks5h://127.0.0.1:10808">填 10808</button>
+              </div>
+              <small class="field-help">已内置纯标准库 SOCKS5h 与 HTTP 隧道支持</small>
+            </label>
+
+            <div class="field field-full model-picker-card">
+              <div class="model-picker-head">
+                <div class="model-picker-title">
+                  <span>请求模型 ID</span>
+                  <span id="aiSelectedModelBadge" class="badge badge-info mono">未选模型</span>
+                </div>
+                <div class="pill-tabs" id="aiModelModeTabs" role="tablist">
+                  <button id="btnModelModeManual" class="pill-tab active" data-mmode="manual" type="button">手动输入</button>
+                  <button id="btnModelModeUpstream" class="pill-tab" data-mmode="upstream" type="button">GET 获取上游列表</button>
+                </div>
+              </div>
+
+              <!-- Mode 1: Direct Manual Input -->
+              <div id="aiModelManualPane" class="model-mode-pane">
+                <input id="aiCfgModel" class="text-input mono" type="text" placeholder="直接输入模型 ID，如 gemini-decision-2 / gemini-2.5-flash 或中转站模型名">
+                <small class="field-help">无硬编码假预设：填入任意上游真实模型 ID 即可直接使用。</small>
+              </div>
+
+              <!-- Mode 2: Live Upstream GET /models Picker -->
+              <div id="aiModelUpstreamPane" class="model-mode-pane hidden">
+                <div class="model-upstream-toolbar">
+                  <button id="btnFetchAiModels" class="btn btn-primary btn-sm" type="button" title="使用上方 Base URL、API Key 与代理发起 GET /models 拉取全量上游模型">
+                    <svg class="ico ico-sm"><use href="#ico-refresh"/></svg><span>GET 拉取上游列表</span>
+                  </button>
+                  <div class="search-field">
+                    <svg class="ico ico-xs search-field-ico"><use href="#ico-search"/></svg>
+                    <input id="aiModelSearch" class="text-input input-sm" type="text" placeholder="筛选已拉取的模型名...">
+                  </div>
+                  <span id="aiUpstreamStatus" class="badge badge-muted mono">尚未拉取</span>
+                </div>
+                <div id="aiUpstreamList" class="model-upstream-list">
+                  <div class="model-upstream-empty">点击「GET 拉取上游列表」，直接获取当前接口返回的全部可用模型（不塞硬编码假预设）。</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Configurable Decisions API Reverb Hard-Reject Probability Threshold -->
+            <div id="aiCfgReverbThreshWrap" class="field field-full model-picker-card">
+              <div class="slider-label-row">
+                <span>Decisions API 混响强拦概率阈值（≥ 此概率直接判拉黑，默认 85%）</span>
+                <span id="aiCfgReverbThreshVal" class="mono">85%</span>
+              </div>
+              <input id="aiCfgReverbThresh" class="studio-range" type="range" min="50" max="98" step="1" value="85">
+              <small class="field-help">调低（如 70%）更严格排查微混；调高（如 92%）更宽容，仅拦截确定重混响。</small>
+            </div>
+
+            <!-- Free Tier / Custom API Rate Limit Pacer (RPM / TPM / RPD) -->
+            <div class="field field-full model-picker-card">
+              <div class="quota-head-row">
+                <span>速率与配额控速（按 92% 安全线滑动窗口限速 + 429 自动退避）</span>
+                <div class="quota-preset-btns">
+                  <button id="btnQuotaFreePreset" class="btn btn-secondary btn-xs" type="button" title="Google AI Studio 免费层标准限额：200 RPM / 50K TPM / 10K RPD">免费层默认</button>
+                  <button id="btnQuotaUnlimitedPreset" class="btn btn-ghost btn-xs" type="button" title="全部填 0 表示关闭本地限速（适合付费层）">付费不限</button>
+                </div>
+              </div>
+              <div class="quota-grid-3">
+                <label class="field">
+                  <span>RPM（次/分）</span>
+                  <input id="aiCfgRpmLimit" class="text-input mono" type="number" min="0" max="100000" step="10" value="200">
+                </label>
+                <label class="field">
+                  <span>TPM（Token/分）</span>
+                  <input id="aiCfgTpmLimit" class="text-input mono" type="number" min="0" max="50000000" step="1000" value="50000">
+                </label>
+                <label class="field">
+                  <span>RPD（次/天）</span>
+                  <input id="aiCfgRpdLimit" class="text-input mono" type="number" min="0" max="10000000" step="500" value="10000">
+                </label>
+              </div>
+              <div class="quota-today-line">
+                <span id="aiQuotaTodayText" class="mono">今日用量：0 / 10,000 次 · 0.0K Token</span>
+                <button id="btnResetDailyQuota" class="btn btn-ghost btn-xs" type="button" title="仅清空本机今日统计计数（换 Key 后可用）">重置今日计数</button>
+              </div>
+            </div>
+          </div>
+          <div id="aiCfgTestResult" class="reasons-box hidden" style="margin-top:12px;margin-bottom:0"></div>
+        </div>
+
+        <!-- Settings Tab 1.5: Pluggable Local External Acoustic Model Scorer -->
+        <div id="settings-panel-extscorer" class="settings-panel">
+          <div class="info-callout">
+            <svg class="ico ico-cyan"><use href="#ico-sliders"/></svg>
+            <div>预留给本地专用声学模型的标准插件口（例如 <strong>Brouhaha C50</strong>、<strong>DNSMOS</strong>、<strong>NISQA</strong> 或任意自定义 PyTorch/ONNX 脚本）。内置开箱示例模板 <code>scorers/example_scorer.py</code> 与协议文档 <code>scorers/README.md</code>。</div>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>插件对接模式</span>
+              <select id="extCfgMode" class="select-input">
+                <option value="disabled">未启用</option>
+                <option value="cli_script">CLI 本地脚本（stdin/stdout JSON，可指定任意虚拟环境 Python）</option>
+                <option value="http_json">本地 HTTP 服务（POST JSON，适合模型常驻显存/内存）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>模型显示名称</span>
+              <input id="extCfgName" class="text-input" type="text" placeholder="例如：Brouhaha-C50 或 DNSMOS">
+            </label>
+
+            <label class="field field-full" id="extCfgCmdWrap">
+              <span>CLI 执行命令（stdin 接收 WAV 路径 JSON，stdout 输出打分 JSON）</span>
+              <div class="path-picker-row">
+                <input id="extCfgCommand" class="text-input mono" type="text" placeholder="python scorers/example_scorer.py">
+                <button id="btnExtFillExample" class="btn btn-secondary btn-sm" type="button" title="填入自带可运行的示例模板命令">填示例模板</button>
+              </div>
+              <small class="field-help">支持直接指向其它 conda/venv 的解释器，如 <code>D:\envs\brouhaha\python.exe D:\scripts\score_c50.py</code></small>
+            </label>
+
+            <label class="field field-full hidden" id="extCfgUrlWrap">
+              <span>本地 HTTP 打分接口 URL（POST JSON）</span>
+              <input id="extCfgUrl" class="text-input mono" type="text" placeholder="http://127.0.0.1:8123/score">
+              <small class="field-help">请求体与响应体协议与 CLI 模式完全一致，详见项目目录 <code>scorers/README.md</code></small>
+            </label>
+
+            <label class="field">
+              <span>每批切片数（Batch Size）</span>
+              <input id="extCfgBatchSize" class="text-input mono" type="number" min="1" max="512" step="8" value="48">
+            </label>
+            <label class="field">
+              <span>单批超时（秒）</span>
+              <input id="extCfgTimeout" class="text-input mono" type="number" min="10" max="600" step="10" value="120">
+            </label>
+
+            <label class="field field-full">
+              <span>透传附加参数（extra_args，可选）</span>
+              <input id="extCfgExtraArgs" class="text-input mono" type="text" placeholder="例如：device=cpu 或自定义 JSON 参数字符串">
+            </label>
+          </div>
+          <div id="extCfgTestResult" class="reasons-box hidden" style="margin-top:12px;margin-bottom:0"></div>
+        </div>
+
+        <!-- Settings Tab 2: Appearance, Themes & Custom Wallpaper -->
+        <div id="settings-panel-appearance" class="settings-panel">
+          <div class="config-section-title" style="margin-bottom:8px">界面配色主题（实时预览 · 波形画布同步适配）</div>
+          <div class="theme-card-grid" id="themeCardGrid">
+            <button class="theme-card active" data-theme-choice="dark" type="button">
+              <span class="theme-swatch swatch-dark"><i></i><i></i><i></i></span>
+              <span class="theme-meta"><strong>深邃黑</strong><small>Obsidian 默认母带</small></span>
+            </button>
+            <button class="theme-card" data-theme-choice="light" type="button">
+              <span class="theme-swatch swatch-light"><i></i><i></i><i></i></span>
+              <span class="theme-meta"><strong>浅色白</strong><small>Daylight 明亮工作台</small></span>
+            </button>
+            <button class="theme-card" data-theme-choice="warm" type="button">
+              <span class="theme-swatch swatch-warm"><i></i><i></i><i></i></span>
+              <span class="theme-meta"><strong>暖调暗棚</strong><small>深夜护眼暖石墨</small></span>
+            </button>
+            <button class="theme-card" data-theme-choice="oled" type="button">
+              <span class="theme-swatch swatch-oled"><i></i><i></i><i></i></span>
+              <span class="theme-meta"><strong>纯黑 OLED</strong><small>极黑高对比面板</small></span>
+            </button>
+          </div>
+
+          <div class="appearance-wallpaper-box">
+            <div class="appearance-box-head">
+              <span class="h-with-ico"><svg class="ico ico-cyan"><use href="#ico-image"/></svg><strong>自定义背景图片（支持任意本地 JPG / PNG / WebP）</strong></span>
+              <button id="btnClearBgImage" class="btn btn-ghost btn-xs" type="button">清除壁纸</button>
+            </div>
+            <div class="path-picker-row">
+              <input id="uiBgPath" class="text-input input-sm mono" type="text" placeholder="留空使用纯色主题；点右侧选择本机图片文件...">
+              <button class="btn btn-secondary btn-sm btn-pick-path" data-target="uiBgPath" data-mode="file" data-kind="image" data-title="选择自定义背景图片" type="button">
+                <svg class="ico ico-sm"><use href="#ico-image"/></svg><span>选图片</span>
+              </button>
+            </div>
+
+            <div class="slider-grid">
+              <label class="slider-field">
+                <div class="slider-label-row">
+                  <span>背景遮罩浓度（防壁纸花哨影响读字）</span>
+                  <span id="uiBgOverlayVal" class="mono">68%</span>
+                </div>
+                <input id="uiBgOverlay" class="studio-range" type="range" min="20" max="92" step="1" value="68">
+              </label>
+
+              <label class="slider-field">
+                <div class="slider-label-row">
+                  <span>卡片毛玻璃不透明度</span>
+                  <span id="uiCardOpacityVal" class="mono">86%</span>
+                </div>
+                <input id="uiCardOpacity" class="studio-range" type="range" min="55" max="98" step="1" value="86">
+              </label>
+
+              <label class="slider-field">
+                <div class="slider-label-row">
+                  <span>毛玻璃模糊度</span>
+                  <span id="uiGlassBlurVal" class="mono">14px</span>
+                </div>
+                <input id="uiGlassBlur" class="studio-range" type="range" min="0" max="24" step="1" value="14">
+              </label>
+
+              <label class="field">
+                <span>壁纸铺放方式</span>
+                <select id="uiBgFit" class="select-input input-sm">
+                  <option value="cover">铺满裁切居中（Cover · 推荐）</option>
+                  <option value="contain">完整显示不裁切（Contain）</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Settings Tab 2: Blind Review Preferences -->
+        <div id="settings-panel-review" class="settings-panel">
+          <div class="form-grid">
+            <label class="field">
+              <span>参考音防听麻校准提醒周期</span>
+              <select id="prefDriftEvery" class="select-input">
+                <option value="15">每连审 15 条提醒（高敏感校准）</option>
+                <option value="25">每连审 25 条提醒（默认推荐）</option>
+                <option value="50">每连审 50 条提醒</option>
+                <option value="0">关闭连审弹窗提醒</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>波形后台提前预解码条数</span>
+              <select id="prefWavePrefetch" class="select-input">
+                <option value="0">0 条（仅当前条，最省内存）</option>
+                <option value="2">预读后 2 条</option>
+                <option value="3">预读后 3 条（默认推荐）</option>
+                <option value="5">预读后 5 条（翻页零延迟）</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="settings-toggle-box">
+            <label class="switch-inline">
+              <input id="prefAutoPlay" type="checkbox" checked>
+              <span class="switch-track"></span>
+              <span class="switch-text">
+                <strong>切条自动播放下一条</strong>
+                <small>按 1/2/3/4 打标或按 ←/→ 切换时自动播放（同步盲审栏开关）</small>
+              </span>
+            </label>
+          </div>
+
+          <div class="settings-subbox">
+            <div>
+              <strong>物理排雷阈值 &amp; 自适应高音隔离线</strong>
+              <p class="hint-text" style="margin:4px 0 0">按数据集任务独立生效，可在「01 预排雷看板」右侧面板中修改并纯内存秒级重算。</p>
+            </div>
+            <button id="btnJumpThresholds" class="btn btn-secondary btn-sm" type="button">跳转调整阈值 →</button>
+          </div>
+        </div>
+
+        <!-- Settings Tab 3: Environment -->
+        <div id="settings-panel-env" class="settings-panel">
+          <div id="envSummaryGrid" class="env-grid">
+            <p class="hint-text">正在读取系统运行环境信息...</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div id="settingsFooterAi" class="settings-footer-group">
+          <button id="btnTestAiCfg" class="btn btn-secondary btn-sm" type="button">测试连通性</button>
+          <button id="btnSaveAiCfg" class="btn btn-primary btn-sm" type="button">保存配置</button>
+        </div>
+        <div id="settingsFooterExtScorer" class="settings-footer-group hidden">
+          <button id="btnTestExtCfg" class="btn btn-secondary btn-sm" type="button">测试插件接口</button>
+          <button id="btnSaveExtCfg" class="btn btn-primary btn-sm" type="button">保存插件配置</button>
+        </div>
+        <div id="settingsFooterAppearance" class="settings-footer-group hidden">
+          <button id="btnResetAppearance" class="btn btn-secondary btn-sm" type="button">恢复默认外观</button>
+          <button id="btnSaveAppearance" class="btn btn-primary btn-sm" type="button">保存外观设置</button>
+        </div>
+        <div id="settingsFooterReview" class="settings-footer-group hidden">
+          <button id="btnResetPrefs" class="btn btn-secondary btn-sm" type="button">恢复默认</button>
+          <button id="btnSavePrefs" class="btn btn-primary btn-sm" type="button">保存偏好</button>
+        </div>
+        <div id="settingsFooterEnv" class="settings-footer-group hidden">
+          <button id="btnRefreshEnv" class="btn btn-secondary btn-sm" type="button">刷新信息</button>
+        </div>
+        <button id="btnCancelSettings" class="btn btn-ghost btn-sm" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Batch Slice AI Pre-Screen Modal -->
+  <div id="aiBatchModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="h-with-ico"><svg class="ico ico-cyan"><use href="#ico-sparkles"/></svg>启动 Gemini 切片批量预审</h3>
+        <button id="btnCloseAiBatch" class="btn btn-icon btn-icon-xs" type="button" aria-label="关闭"><svg class="ico ico-sm"><use href="#ico-x"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>批量挑选模式</span>
+          <select id="aiBatchMode" class="select-input">
+            <option value="sample_per_group">按每首歌等比抽样（每首歌按比例均匀取前/中/后段，全覆盖不漏歌）</option>
+            <option value="queue_pool">对目标队列整体按比例抽取（拉到 100% 即全量跑完）</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>分析范围（目标池）</span>
+          <select id="aiBatchFilter" class="select-input">
+            <option value="auto_main_unreviewed">主力待审池未审 (auto_main)</option>
+            <option value="auto_watch_high_unreviewed">高音隔离池未审 (auto_watch_high · 查电音高效)</option>
+            <option value="all_unreviewed">全部未审（主力 + 高音）</option>
+            <option value="auto_main">主力池全部</option>
+            <option value="auto_watch_high">高音池全部</option>
+          </select>
+        </label>
+        <div class="field model-picker-card">
+          <div class="slider-label-row">
+            <span>本次批跑 / 抽样比例（按实际池子大小自动换算条数）</span>
+            <span id="aiBatchPercentVal" class="mono">20%</span>
+          </div>
+          <input id="aiBatchPercent" class="studio-range" type="range" min="1" max="100" step="1" value="20">
+          <div class="pct-presets" id="aiBatchPctPresets">
+            <button class="pct-preset-btn" data-pct="10" type="button">10% 轻抽</button>
+            <button class="pct-preset-btn active" data-pct="20" type="button">20% 推荐</button>
+            <button class="pct-preset-btn" data-pct="35" type="button">35% 中抽</button>
+            <button class="pct-preset-btn" data-pct="50" type="button">50% 半量</button>
+            <button class="pct-preset-btn" data-pct="100" type="button">100% 全量</button>
+          </div>
+          <div id="aiBatchPreviewBox" class="batch-preview-box mono">正在计算当前范围命中的切片数...</div>
+        </div>
+        <div class="form-grid">
+          <label class="field">
+            <span>限定某首歌（留空 = 全部）</span>
+            <input id="aiBatchGroup" class="text-input" type="text" placeholder="留空表示全部歌，或填 0_8">
+          </label>
+          <label class="field">
+            <span>并发请求数（免费层推荐 2）</span>
+            <input id="aiBatchConcurrency" class="text-input mono" type="number" min="1" max="6" value="2" title="后端会自动按 50K TPM / 200 RPM 滑动窗口控速并自动重试 429">
+          </label>
+        </div>
+        <label class="switch-inline">
+          <input id="aiBatchSkipDone" type="checkbox" checked>
+          <span class="switch-track"></span>
+          <span class="switch-label">跳过已有 AI 建议结果的切片（随时暂停/续跑不重复扣费）</span>
+        </label>
+        <p class="hint-text" style="margin:0">安全承诺：Gemini 仅挂载建议标签与校准分值，绝不覆盖人工已打的 1/2/3/4 标签。</p>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCancelAiBatch" class="btn btn-secondary btn-sm" type="button">取消</button>
+        <button id="btnStartAiBatch" class="btn btn-primary btn-sm" type="button">开始批量分析</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clean Stem Export Modal -->
+  <div id="cleanStemExportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="h-with-ico"><svg class="ico ico-good"><use href="#ico-package"/></svg>复制干净干音去切片</h3>
+        <button id="btnCloseCleanStemExport" class="btn btn-icon btn-icon-xs" type="button" aria-label="关闭"><svg class="ico ico-sm"><use href="#ico-x"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>目标输出目录（留空默认新建在 exports/clean_stems_...）</span>
+          <div class="path-picker-row">
+            <input id="cleanStemOutDir" class="text-input" type="text" placeholder="可选：例如 D:\clean_vocals_for_slicing">
+            <button class="btn btn-secondary btn-sm btn-pick-path" data-target="cleanStemOutDir" data-mode="directory" data-title="选择复制干净干音的目标文件夹" type="button">
+              <svg class="ico ico-sm"><use href="#ico-folder"/></svg><span>选目录</span>
+            </button>
+          </div>
+        </label>
+        <label class="switch-inline">
+          <input id="chkCleanOnlyConfirmed" type="checkbox" checked>
+          <span class="switch-track"></span>
+          <span class="switch-text">
+            <strong>仅导出「推荐干净」曲目</strong>
+            <small>关闭时将同时带走尚未检测的曲目</small>
+          </span>
+        </label>
+        <label class="switch-inline">
+          <input id="chkCleanIncludeCaution" type="checkbox">
+          <span class="switch-track"></span>
+          <span class="switch-text">
+            <strong>一并带走「局部和声 / 微混」曲目</strong>
+            <small>适合切片后再由人工细挑干净段</small>
+          </span>
+        </label>
+        <p class="hint-text" style="margin:0">仅复制文件到新目录并附带 <code>clean_stems_report.csv</code> 质检表，100% 不改动源文件。</p>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCancelCleanStemExport" class="btn btn-secondary btn-sm" type="button">取消</button>
+        <button id="btnConfirmCleanStemExport" class="btn btn-primary btn-sm" type="button">确认复制到新目录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Task Modal -->
+  <div id="createTaskModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>新建数据集任务</h3>
+        <button id="btnCloseModal" class="btn btn-icon btn-icon-xs" type="button" aria-label="关闭"><svg class="ico ico-sm"><use href="#ico-x"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>任务名称（必填）</span>
+          <input id="newTaskName" class="text-input" type="text" placeholder="例如：主唱声线 / 说话声线">
+        </label>
+        <label class="field">
+          <span>任务 ID（可选，仅英文/数字/下划线）</span>
+          <input id="newTaskId" class="text-input mono" type="text" placeholder="留空自动生成，如 speaker_a">
+        </label>
+        <label class="field">
+          <span>本地切片源目录路径（必填，100% 只读保护）</span>
+          <div class="path-picker-row">
+            <input id="newTaskSourceDir" class="text-input" type="text" placeholder="例如：D:\datasets\my_voice_wavs">
+            <button class="btn btn-secondary btn-sm btn-pick-path" data-target="newTaskSourceDir" data-mode="directory" data-title="选择本地音频切片源文件夹" type="button">
+              <svg class="ico ico-sm"><use href="#ico-folder"/></svg><span>选目录</span>
+            </button>
+          </div>
+        </label>
+        <label class="field">
+          <span>外部 manifest.csv 路径（可选，自动关联 PC 列）</span>
+          <div class="path-picker-row">
+            <input id="newTaskCsv" class="text-input" type="text" placeholder="可选：D:\datasets\manifest.csv">
+            <button class="btn btn-secondary btn-sm btn-pick-path" data-target="newTaskCsv" data-mode="file" data-kind="csv" data-title="选择外部 manifest.csv 文件" type="button">
+              <svg class="ico ico-sm"><use href="#ico-file"/></svg><span>选文件</span>
+            </button>
+          </div>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCancelModal" class="btn btn-secondary btn-sm" type="button">取消</button>
+        <button id="btnConfirmCreate" class="btn btn-primary btn-sm" type="button">创建任务</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick Help / Button Guide Modal -->
+  <div id="helpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 class="h-with-ico"><svg class="ico ico-cyan"><use href="#ico-help"/></svg>工作流与快捷键速查</h3>
+        <button id="btnCloseHelp" class="btn btn-icon btn-icon-xs" type="button" aria-label="关闭"><svg class="ico ico-sm"><use href="#ico-x"/></svg></button>
+      </div>
+      <div class="modal-body help-body">
+        <div class="help-section">
+          <h4>一、盲审 4 个打标键与导出收纳规则</h4>
+          <ul class="help-list">
+            <li><strong style="color:var(--good)">[1] A_主力（进训练集）</strong>：最满意的自然本音，导出时<strong>默认全量收录</strong>进 <code>train_wavs/</code>。</li>
+            <li><strong style="color:var(--info)">[2] B_备选（备用可选）</strong>：还凑合但不够顶尖的切片。导出时<strong>默认不收录</strong>；缺量时可在导出页切换为 <code>A_主力 + B_备选</code>。</li>
+            <li><strong style="color:var(--warn)">[3] C_干净高音（进训练集）</strong>：无电音/修音感的好高音，导出时<strong>默认全量收录</strong>；若体检提示高音占比 &gt;30%，可一键开启高音占比上限压帽。</li>
+            <li><strong style="color:var(--danger)">[4] Trash_淘汰（兼容 D 键 · 不收）</strong>：太实、电音重、底噪大或有瑕疵的切片，导出时完全忽略，绝不删除原 WAV。</li>
+          </ul>
+        </div>
+        <div class="help-section">
+          <h4>二、「标准参考音 1 / 2」与 <kbd>Q</kbd> 键</h4>
+          <ul class="help-list">
+            <li>连审几百条切片容易听麻木、判断变松。听到最满意的本音时点击播放器右上角 <strong>设为参考音 1 / 2</strong> 存作洗耳样板。</li>
+            <li>随时按 <kbd>Q</kbd> 暂停当前切片并试听参考音（存满 2 条时自动轮播）；按 <kbd>Space</kbd> 播放/暂停当前切片。参考音仅用于人耳对比，不影响训练集归类。</li>
+          </ul>
+        </div>
+        <div class="help-section">
+          <h4>三、按真实工作流排列的四大模块</h4>
+          <ul class="help-list">
+            <li><strong>01 干音验毒（切片前）</strong>：批量扫描刚分离的 100+ 首整首干音，CPU 立体声指纹 + Gemini 决策模型筛出混响/和声/伴奏残留，支持按混响评分与 S/M 排序、批量裁决并复制干净干音去切片。</li>
+            <li><strong>02 预排雷看板</strong>：增量扫描只扫新增 WAV，自适应 <code>M + 4 半音</code> 隔离高音，支持筛选「AI 踩雷」与「已拉黑」歌曲并一键恢复。</li>
+            <li><strong>03 快捷键盲审</strong>：内置 CPU 混响雷达（S/M 与尾音）与母带双层波形；按 <kbd>G</kbd> 调用 Gemini 决策模型并展示校准概率条；按 <kbd>F</kbd> 进入专注模式；按 <kbd>Z</kbd> 随时撤回。</li>
+            <li><strong>04 组装导出</strong>：默认全量导出 + 出炉体检 + 异步进度条 + 可选 <code>-23.0 LUFS</code> 温和响度对齐（不做降噪/EQ/压缩），完成后可一键打开导出目录。</li>
+          </ul>
+        </div>
+        <div class="help-section" id="helpSectionScores">
+          <h4>四、Gemini 决策模型返回的分值与概率是什么意思？</h4>
+          <p class="hint-text" style="margin:0 0 8px">Gemini Decisions API（<code>gemini-decision-2 / 1</code>）不生成废话，而是单次前向直接输出各维度的<strong>校准概率</strong>与<strong>加权期望分</strong>（<strong>输出 0 tok</strong> 表示零输出 Token，速度极快）。</p>
+          <table class="help-table">
+            <thead>
+              <tr><th>显示指标</th><th>范围 / 档位</th><th>实际含义与触发规则</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>盲审 · 自然度</strong><br><code>X.X / 3.0</code></td>
+                <td><code>0.0 ~ 3.0</code><br>四档期望加权分</td>
+                <td>
+                  <strong>2.4~3.0（绿）</strong>：贴耳松弛、气感自然的理想本音（优先 <code>A_主力</code>）；<br>
+                  <strong>1.8~2.4（黄/绿）</strong>：干净单人干声，略平或微瑕（常见 <code>B_备选</code>）；<br>
+                  <strong>1.0~1.8（橙）</strong>：偏紧挤卡发实、略闷或小瑕疵；<br>
+                  <strong>0.0~1.0（红）</strong>：重混响/明显和声/伴奏漏音/削波/电音。
+                </td>
+              </tr>
+              <tr>
+                <td><strong>盲审 · 四桶概率</strong><br><code>A / B / C / 淘 xx%</code></td>
+                <td>每项 <code>0%~100%</code><br>总和 100%</td>
+                <td>模型对 4 个桶的校准概率分布（仅显示 ≥5% 的项）。若某切片同时命中「重混响 / 明显和声 / 电音感」，代码会<strong>强制压成 Trash_淘汰</strong>；若高音超线但干净，自动把 <code>A_主力</code> 纠偏为 <code>C_干净高音</code>。</td>
+              </tr>
+              <tr>
+                <td><strong>盲审 · 置信度</strong><br><code>置信 xx%</code> / <code>high/med/low</code></td>
+                <td><code>≥80%</code> high<br><code>58%~79%</code> med<br><code>&lt;58%</code> low</td>
+                <td>最高建议桶的校准概率。出现 <code>medium</code> 或 <code>low</code> 表示模型犹豫，建议人耳重点复听。</td>
+              </tr>
+              <tr>
+                <td><strong>干音 · 混响概率</strong><br><code>xx%</code> (noul)</td>
+                <td><code>0% ~ 100%</code></td>
+                <td>模型判断这首整轨干音存在“不适合训练的明显混响/空间拖尾”的二分类校准概率。<strong>达到设置中的「混响强拦阈值」（默认 85%）即直接判建议剔除</strong>。</td>
+              </tr>
+              <tr>
+                <td><strong>干音 · 混响评分</strong><br><code>X / 10</code></td>
+                <td><code>0 ~ 10</code> 整数<br>越低越干</td>
+                <td>由 0~3 四档混响严重度期望分折算：<strong>0~2</strong> 极干贴耳；<strong>3~4</strong> 微弱自然房混（可切）；<strong>5~6</strong> 明显混响（谨慎/剔除）；<strong>7~10</strong> 重度大厅/KTV 回声（拉黑）。</td>
+              </tr>
+              <tr>
+                <td><strong>干音 · 和声/伴奏</strong><br><code>(xx%)</code></td>
+                <td><code>0% ~ 100%</code></td>
+                <td>对应档位（纯单人 / 局部和声 / 大段和声；无漏 / 微漏 / 明显漏音）的校准置信概率。</td>
+              </tr>
+              <tr>
+                <td><strong>CPU 物理雷达</strong><br><code>S/M dB</code> · <code>尾音 dB</code></td>
+                <td>纯本机声学测量<br>（非 AI）</td>
+                <td><code>S/M</code> 为立体声旁侧/中置能量比：纯干单人主唱常 <code>&lt; -22 dB</code>，<code>&gt; -14 dB</code> 常提示立体声混响或宽声场和声；<code>尾音 &gt; -19 dB</code> 提示句尾停顿处残响偏大。</td>
+              </tr>
+              <tr>
+                <td><strong>免费层控速</strong><br><code>200 RPM</code> · <code>50K TPM</code> · <code>10K RPD</code></td>
+                <td>默认开启<br>（设置可改）</td>
+                <td>系统按 92% 安全线（46K TPM / 184 RPM）做 60 秒滑动窗口平滑动速，并在收到实际 <code>usage.total_input_tokens</code> 后实时校准；偶发 <code>429</code> 自动退避重试，达每日 10K RPD 上限时自动停机保护额度。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCloseHelpOk" class="btn btn-primary btn-sm" type="button">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Studio Themed Confirm Dialog (Replaces native window.confirm) -->
+  <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-confirm">
+      <div class="modal-header">
+        <h3 id="confirmTitle" class="h-with-ico"><svg class="ico ico-warn"><use href="#ico-alert"/></svg><span>请确认操作</span></h3>
+        <button id="btnCloseConfirm" class="btn btn-icon btn-icon-xs" type="button" aria-label="关闭"><svg class="ico ico-sm"><use href="#ico-x"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmMessage" class="confirm-message"></p>
+        <p id="confirmSub" class="hint-text hidden" style="margin:0"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCancelConfirm" class="btn btn-secondary btn-sm" type="button">取消</button>
+        <button id="btnOkConfirm" class="btn btn-primary btn-sm" type="button">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+  <script src="/static/packer.js"></script>
+</body>
+</html>
