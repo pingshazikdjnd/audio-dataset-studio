@@ -105,12 +105,9 @@ python app.py
 
 ---
 
-## 数据与隐私保护
+## 更多文档
 
-- 源 WAV / 干音目录全程 **100% 只读**；
-- `.gitignore` 已默认排除 `projects/`（含任务索引 `manifest.json`、本地目录路径及 `projects/ai_config.json` API 密钥）、`exports/`、`.venv/` 等运行期文件，不会随代码误传至 GitHub。
-
-更多操作细节可查看界面右上角 **`? 说明`**，或阅读 [使用说明.md](使用说明.md)。
+更多操作细节可查看界面右上角 **`? 说明`**，或阅读 [使用说明.md](使用说明.md) 与 [外部打分插件接口说明](scorers/README.md)。
 
 ---
 
