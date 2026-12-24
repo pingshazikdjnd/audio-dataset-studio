@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
 
   function bridge() {
-    return window.RvcStudioBridge || {};
+    return window.AudioStudioBridge || {};
   }
 
   function toast(msg, type = "info", ms = 3200) {
@@ -873,7 +873,7 @@
     }
   }
 
-  function computeRvcTrainingAdvice(sel) {
+  function computeTrainingAdvice(sel) {
     const ov = sel?.overview || {};
     const bw = sel?.bandwidth || {};
     const f0 = sel?.f0 || {};
@@ -972,7 +972,7 @@
       return;
     }
 
-    const adv = computeRvcTrainingAdvice(sel);
+    const adv = computeTrainingAdvice(sel);
     pkState.recommendedBs = adv.recBs;
 
     if (recBsBtn) recBsBtn.textContent = `推荐 BS ${adv.recBs}`;
@@ -983,14 +983,14 @@
     const bs = Math.max(1, Math.trunc(Number($("pkBatchSize").value) || adv.recBs));
     const epochs = Math.max(1, Math.trunc(Number($("pkTargetEpochs")?.value) || 200));
 
-    // Floor matches RVC DistributedBucketSampler drop_last behavior
+    // Floor matches DistributedBucketSampler drop_last behavior
     const stepsPerEpoch = Math.max(1, Math.floor(trainCount / bs));
     const totalSteps = stepsPerEpoch * epochs;
 
     const epMin = Math.max(1, Math.round(adv.sweetMinSteps / stepsPerEpoch));
     const epMid = Math.max(1, Math.round(adv.sweetMidSteps / stepsPerEpoch));
     const epCap = Math.max(1, Math.round(adv.scanCapSteps / stepsPerEpoch));
-    // Round suggested cap epoch to nearest 10 for clean RVC config
+    // Round suggested cap epoch to nearest 10 for clean training config
     const recCapEp = Math.max(20, Math.round(epCap / 10) * 10);
     pkState.recommendedEpochs = recCapEp;
 
@@ -1440,7 +1440,7 @@
       schedulePreview(true);
     });
 
-    // RVC step estimator live update
+    // Training step estimator live update
     $("pkBatchSize").addEventListener("input", () => {
       pkState.bsUserEdited = true;
       updateStepsEstimator(false);
@@ -1489,7 +1489,7 @@
   bindEvents();
   syncSamplingControlStates();
 
-  window.RvcPacker = {
+  window.AudioPacker = {
     onTabActivate: async () => {
       await loadSources(true);
     },

@@ -656,7 +656,7 @@ def run_export(
     if progress_cb:
         progress_cb(0, total_n, "开始处理并写入 train_wavs/...")
 
-    # Export train_wavs with flat ASCII-safe sequential filenames for Applio/cloud training
+    # Export train_wavs with flat ASCII-safe sequential filenames for cloud/local training
     for idx, item in enumerate(train_items, start=1):
         role = item.get("role", "main")
         out_name = f"{idx:04d}_{role}.wav"

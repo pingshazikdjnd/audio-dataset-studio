@@ -1,5 +1,5 @@
 """
-Reference External Local Acoustic Scorer Plugin for RVC Dataset Studio.
+Reference External Local Acoustic Scorer Plugin for Audio Dataset Studio.
 
 Works immediately out of the box (uses only existing soundfile/numpy/scipy via audio_analyzer)
 AND serves as a clean drop-in template for plugging in Brouhaha (C50 clarity), DNSMOS,

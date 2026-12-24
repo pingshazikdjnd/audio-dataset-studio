@@ -44,7 +44,7 @@
 
   const state = {
     tasks: [],
-    activeTaskId: localStorage.getItem("rvc_studio_last_task") || "",
+    activeTaskId: localStorage.getItem("audio_studio_last_task") || "",
     activeTab: "dashboard",
     taskData: null,
     stats: null,
@@ -62,20 +62,20 @@
     undoStack: [],
     sessionReviewedCount: 0,
     driftAlertShownFor: 0,
-    driftRemindEvery: localStorage.getItem("rvc_studio_drift_every") !== null ? Number(localStorage.getItem("rvc_studio_drift_every")) : 25,
-    waveformPrefetchCount: localStorage.getItem("rvc_studio_prefetch_n") !== null ? Number(localStorage.getItem("rvc_studio_prefetch_n")) : 3,
-    autoPlayNext: localStorage.getItem("rvc_studio_auto_play") !== "0",
+    driftRemindEvery: localStorage.getItem("audio_studio_drift_every") !== null ? Number(localStorage.getItem("audio_studio_drift_every")) : 25,
+    waveformPrefetchCount: localStorage.getItem("audio_studio_prefetch_n") !== null ? Number(localStorage.getItem("audio_studio_prefetch_n")) : 3,
+    autoPlayNext: localStorage.getItem("audio_studio_auto_play") !== "0",
     activeSettingsTab: "ai",
     cursorSaveTimer: null,
     focusMode: false,
 
     // DAW Waveform & Spectrogram Playback state
-    playbackRate: Number(localStorage.getItem("rvc_studio_rate")) || 1.0,
-    volume: localStorage.getItem("rvc_studio_vol") !== null ? Number(localStorage.getItem("rvc_studio_vol")) : 1.0,
-    waveViewMode: ["dual", "wave", "spec"].includes(localStorage.getItem("rvc_studio_wave_view")) ? localStorage.getItem("rvc_studio_wave_view") : "dual",
-    specPalette: localStorage.getItem("rvc_studio_spec_pal") === "ice" ? "ice" : "magma",
-    specMaxHz: [12000, 16000, 20000].includes(Number(localStorage.getItem("rvc_studio_spec_fmax")))
-      ? Number(localStorage.getItem("rvc_studio_spec_fmax"))
+    playbackRate: Number(localStorage.getItem("audio_studio_rate")) || 1.0,
+    volume: localStorage.getItem("audio_studio_vol") !== null ? Number(localStorage.getItem("audio_studio_vol")) : 1.0,
+    waveViewMode: ["dual", "wave", "spec"].includes(localStorage.getItem("audio_studio_wave_view")) ? localStorage.getItem("audio_studio_wave_view") : "dual",
+    specPalette: localStorage.getItem("audio_studio_spec_pal") === "ice" ? "ice" : "magma",
+    specMaxHz: [12000, 16000, 20000].includes(Number(localStorage.getItem("audio_studio_spec_fmax")))
+      ? Number(localStorage.getItem("audio_studio_spec_fmax"))
       : 16000,
     audioCtx: null,
     waveformCache: new Map(), // key: taskId::rel_path -> { peaks, rms, clipped, duration, spec }
@@ -112,9 +112,9 @@
     aiPollTimer: null,
     uiPrefs: { ...DEFAULT_UI_PREFS },
     uiPrefsSaved: { ...DEFAULT_UI_PREFS },
-    lastDarkTheme: localStorage.getItem("rvc_studio_last_dark_theme") || "dark",
+    lastDarkTheme: localStorage.getItem("audio_studio_last_dark_theme") || "dark",
     stemSessions: [],
-    activeStemSessionId: localStorage.getItem("rvc_studio_last_stem_session") || "",
+    activeStemSessionId: localStorage.getItem("audio_studio_last_stem_session") || "",
     stemItems: [],
     stemStats: null,
     stemFilterMode: "all",
@@ -568,7 +568,7 @@
     if (![12000, 16000, 20000].includes(num)) return;
     if (state.specMaxHz === num) return;
     state.specMaxHz = num;
-    localStorage.setItem("rvc_studio_spec_fmax", String(num));
+    localStorage.setItem("audio_studio_spec_fmax", String(num));
     syncWaveViewControls();
     // Clear only waveform/spec cache; keep RAM audioBlobCache so re-decode is instant (~15ms)
     state.waveformCache.clear();
@@ -582,7 +582,7 @@
   function setWaveViewMode(mode) {
     if (!["dual", "wave", "spec"].includes(mode)) return;
     state.waveViewMode = mode;
-    localStorage.setItem("rvc_studio_wave_view", mode);
+    localStorage.setItem("audio_studio_wave_view", mode);
     syncWaveViewControls();
     requestAnimationFrame(() => drawWaveform());
   }
@@ -1544,7 +1544,7 @@
     clearAudioBlobCache();
 
     state.activeTaskId = taskId;
-    localStorage.setItem("rvc_studio_last_task", taskId);
+    localStorage.setItem("audio_studio_last_task", taskId);
 
     const data = await api(`/api/tasks/${encodeURIComponent(taskId)}`);
     state.taskData = data.task;
@@ -2658,7 +2658,7 @@
         const natPct = Math.max(0, Math.min(100, (Number(dp.naturalness_0_3) / 3.0) * 100));
         const cls = natPct >= 70 ? "pf-good" : natPct >= 45 ? "pf-warn" : "pf-danger";
         chips.push(
-          `<span class="prob-meter-chip" title="RVC 自然度加权期望分（0~3）：2.4~3.0 理想自然本音 · 1.8~2.4 合格备选 · 1.0~1.8 偏紧偏实/小瑕 · 0~1.0 硬伤淘汰"><span>自然度 ${Number(dp.naturalness_0_3).toFixed(1)}/3</span><span class="prob-meter-track"><span class="prob-meter-fill ${cls}" style="width:${natPct.toFixed(0)}%"></span></span></span>`
+          `<span class="prob-meter-chip" title="自然度加权期望分（0~3）：2.4~3.0 理想自然本音 · 1.8~2.4 合格备选 · 1.0~1.8 偏紧偏实/小瑕 · 0~1.0 硬伤淘汰"><span>自然度 ${Number(dp.naturalness_0_3).toFixed(1)}/3</span><span class="prob-meter-track"><span class="prob-meter-fill ${cls}" style="width:${natPct.toFixed(0)}%"></span></span></span>`
         );
       }
       const bp = dp.bucket_probs || {};
@@ -2760,7 +2760,7 @@
 
   function loadCachedUpstreamModels() {
     try {
-      const raw = JSON.parse(localStorage.getItem("rvc_studio_upstream_models_v1") || "{}");
+      const raw = JSON.parse(localStorage.getItem("audio_studio_upstream_models_v1") || "{}");
       const entry = raw[getUpstreamCacheKey()];
       if (entry && Array.isArray(entry.models)) {
         state.upstreamModels = entry.models;
@@ -2775,9 +2775,9 @@
 
   function saveCachedUpstreamModels(models, endpoint) {
     try {
-      const raw = JSON.parse(localStorage.getItem("rvc_studio_upstream_models_v1") || "{}");
+      const raw = JSON.parse(localStorage.getItem("audio_studio_upstream_models_v1") || "{}");
       raw[getUpstreamCacheKey()] = { models, endpoint, saved_at: Date.now() };
-      localStorage.setItem("rvc_studio_upstream_models_v1", JSON.stringify(raw));
+      localStorage.setItem("audio_studio_upstream_models_v1", JSON.stringify(raw));
     } catch (_) {}
   }
 
@@ -2960,7 +2960,7 @@
     document.documentElement.dataset.theme = p.theme;
     if (p.theme !== "light") {
       state.lastDarkTheme = p.theme;
-      localStorage.setItem("rvc_studio_last_dark_theme", p.theme);
+      localStorage.setItem("audio_studio_last_dark_theme", p.theme);
     }
 
     const rootStyle = document.documentElement.style;
@@ -2986,7 +2986,7 @@
 
     if (cacheToLocal) {
       try {
-        localStorage.setItem("rvc_studio_ui_prefs", JSON.stringify(p));
+        localStorage.setItem("audio_studio_ui_prefs", JSON.stringify(p));
       } catch (_) {}
     }
 
@@ -3024,7 +3024,7 @@
 
   async function initUiPrefs() {
     try {
-      const cached = JSON.parse(localStorage.getItem("rvc_studio_ui_prefs") || "null");
+      const cached = JSON.parse(localStorage.getItem("audio_studio_ui_prefs") || "null");
       if (cached) {
         state.uiPrefsSaved = normalizeUiPrefsClient(cached);
         applyUiPrefsToDom(state.uiPrefsSaved, false);
@@ -3420,7 +3420,7 @@
     if (!sessionId) return;
     stopStemPolling();
     state.activeStemSessionId = sessionId;
-    localStorage.setItem("rvc_studio_last_stem_session", sessionId);
+    localStorage.setItem("audio_studio_last_stem_session", sessionId);
     try {
       const res = await api(`/api/stems/sessions/${encodeURIComponent(sessionId)}`);
       state.stemItems = res.items || [];
@@ -3977,8 +3977,8 @@
       stopAnchorAudio();
       const stemPlayer = $("stemAudioPlayer");
       if (stemPlayer && !stemPlayer.paused) stemPlayer.pause();
-      if (window.RvcPacker && typeof window.RvcPacker.onTabActivate === "function") {
-        await window.RvcPacker.onTabActivate();
+      if (window.AudioPacker && typeof window.AudioPacker.onTabActivate === "function") {
+        await window.AudioPacker.onTabActivate();
       }
       return;
     }
@@ -4234,7 +4234,7 @@
   $("btnSpecPalette").addEventListener("click", () => {
     $("btnSpecPalette").blur();
     state.specPalette = state.specPalette === "magma" ? "ice" : "magma";
-    localStorage.setItem("rvc_studio_spec_pal", state.specPalette);
+    localStorage.setItem("audio_studio_spec_pal", state.specPalette);
     syncWaveViewControls();
     drawWaveform();
   });
@@ -4562,13 +4562,13 @@
     if (!btn) return;
     btn.blur();
     state.playbackRate = Number(btn.dataset.rate) || 1.0;
-    localStorage.setItem("rvc_studio_rate", String(state.playbackRate));
+    localStorage.setItem("audio_studio_rate", String(state.playbackRate));
     applyAudioSettings();
   });
 
   $("volSlider").addEventListener("input", (e) => {
     state.volume = Number(e.target.value);
-    localStorage.setItem("rvc_studio_vol", String(state.volume));
+    localStorage.setItem("audio_studio_vol", String(state.volume));
     applyAudioSettings();
   });
 
@@ -4769,7 +4769,7 @@
 
   $("chkAutoPlay").addEventListener("change", () => {
     state.autoPlayNext = $("chkAutoPlay").checked;
-    localStorage.setItem("rvc_studio_auto_play", state.autoPlayNext ? "1" : "0");
+    localStorage.setItem("audio_studio_auto_play", state.autoPlayNext ? "1" : "0");
     if ($("prefAutoPlay")) $("prefAutoPlay").checked = state.autoPlayNext;
   });
 
@@ -4863,9 +4863,9 @@
     state.driftRemindEvery = Number.isFinite(every) ? every : 25;
     state.waveformPrefetchCount = Number.isFinite(prefetch) ? Math.max(0, Math.min(6, prefetch)) : 3;
     state.autoPlayNext = autoPlay;
-    localStorage.setItem("rvc_studio_drift_every", String(state.driftRemindEvery));
-    localStorage.setItem("rvc_studio_prefetch_n", String(state.waveformPrefetchCount));
-    localStorage.setItem("rvc_studio_auto_play", autoPlay ? "1" : "0");
+    localStorage.setItem("audio_studio_drift_every", String(state.driftRemindEvery));
+    localStorage.setItem("audio_studio_prefetch_n", String(state.waveformPrefetchCount));
+    localStorage.setItem("audio_studio_auto_play", autoPlay ? "1" : "0");
     syncUiPrefsToControls();
     closeSettingsModal();
     toast("盲审与交互偏好已保存", "good");
@@ -4874,9 +4874,9 @@
     state.driftRemindEvery = 25;
     state.waveformPrefetchCount = 3;
     state.autoPlayNext = true;
-    localStorage.setItem("rvc_studio_drift_every", "25");
-    localStorage.setItem("rvc_studio_prefetch_n", "3");
-    localStorage.setItem("rvc_studio_auto_play", "1");
+    localStorage.setItem("audio_studio_drift_every", "25");
+    localStorage.setItem("audio_studio_prefetch_n", "3");
+    localStorage.setItem("audio_studio_auto_play", "1");
     syncUiPrefsToControls();
     toast("已恢复默认偏好设置", "info");
   });
@@ -5232,7 +5232,7 @@
     try {
       await api(`/api/stems/sessions/${encodeURIComponent(state.activeStemSessionId)}`, { method: "DELETE" });
       state.activeStemSessionId = "";
-      localStorage.removeItem("rvc_studio_last_stem_session");
+      localStorage.removeItem("audio_studio_last_stem_session");
       await refreshStemSessions();
       toast("已删除干音验毒记录", "good");
     } catch (err) {
@@ -5433,7 +5433,7 @@
     }
   });
 
-  window.RvcStudioBridge = {
+  window.AudioStudioBridge = {
     getActiveTaskId: () => state.activeTaskId,
     getTasks: () => state.tasks,
     toast,

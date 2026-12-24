@@ -56,7 +56,7 @@ def infer_song_group(rel_path: str) -> str:
     Infer song group from parent folder (preferred) or filename prefix before the
     SINGLE trailing slice index:
       - 'SongA/001.wav'        -> 'SongA'
-      - '0_10_59.wav'          -> '0_10'  (Applio/RVC <sid>_<song>_<slice>)
+      - '0_10_59.wav'          -> '0_10'  (standard <sid>_<song>_<slice>)
       - 'songA_001.wav'        -> 'songA'
       - 'songA_slice_01.wav'   -> 'songA'
       - '2025_03_01_005.wav'   -> '2025_03_01'

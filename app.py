@@ -1,5 +1,5 @@
 """
-FastAPI backend for RVC Dataset Studio.
+FastAPI backend for Audio Dataset Studio.
 
 - Pure JSON API (no python-multipart, no file uploads)
 - ThreadPoolExecutor for CPU acoustic scanning (Windows + Uvicorn safe)
@@ -102,8 +102,8 @@ from storage import (
 STATIC_DIR = BASE_DIR / "static"
 
 app = FastAPI(
-    title="RVC Dataset Studio",
-    description="RVC 音频切片机器预排雷、快捷键盲审与按比例组装导出工具",
+    title="Audio Dataset Studio",
+    description="音频切片机器粗筛、快捷键人工盲审与训练集按比例打包导出工具",
     version="1.0.0",
 )
 
@@ -2949,10 +2949,10 @@ def api_packer_export_status() -> JSONResponse:
 
 if __name__ == "__main__":
     ensure_workspace_dirs()
-    host = os.environ.get("RVC_STUDIO_HOST", "127.0.0.1")
-    port = int(os.environ.get("RVC_STUDIO_PORT", "8000"))
+    host = os.environ.get("AUDIO_STUDIO_HOST") or os.environ.get("RVC_STUDIO_HOST", "127.0.0.1")
+    port = int(os.environ.get("AUDIO_STUDIO_PORT") or os.environ.get("RVC_STUDIO_PORT", "8000"))
     print("=" * 64)
-    print("  RVC Dataset Studio 已启动")
+    print("  Audio Dataset Studio 已启动")
     print(f"  访问地址: http://{host}:{port}")
     print("=" * 64)
     uvicorn.run(app, host=host, port=port, log_level="info")

@@ -13,22 +13,22 @@ cffi==2.1.1
 click==8.5.1
     # via uvicorn
 fastapi==0.168.4
-    # via rvc-dataset-studio
+    # via audio-dataset-studio
 h11==0.16.0
     # via uvicorn
 idna==3.22
     # via anyio
 numpy==2.4.6
     # via
+    #   audio-dataset-studio
     #   praat-parselmouth
     #   pyloudnorm
-    #   rvc-dataset-studio
     #   scipy
     #   soundfile
 opentelemetry-api==1.46.2
     # via fastapi
 praat-parselmouth==0.4.7
-    # via rvc-dataset-studio
+    # via audio-dataset-studio
 pycparser==3.12 ; implementation_name != 'PyPy'
     # via cffi
 pydantic==2.14.4
@@ -36,13 +36,13 @@ pydantic==2.14.4
 pydantic-core==2.50.5
     # via pydantic
 pyloudnorm==0.2.0
-    # via rvc-dataset-studio
+    # via audio-dataset-studio
 scipy==1.17.1
     # via
+    #   audio-dataset-studio
     #   pyloudnorm
-    #   rvc-dataset-studio
 soundfile==0.14.0
-    # via rvc-dataset-studio
+    # via audio-dataset-studio
 starlette==1.11.2
     # via fastapi
 typing-extensions==4.16.0
@@ -60,4 +60,4 @@ typing-inspection==0.4.5
     #   fastapi
     #   pydantic
 uvicorn==0.58.0
-    # via rvc-dataset-studio
+    # via audio-dataset-studio

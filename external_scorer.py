@@ -1,5 +1,5 @@
 """
-Pluggable Local External Acoustic Model Scorer Interface for RVC Dataset Studio.
+Pluggable Local External Acoustic Model Scorer Interface for Audio Dataset Studio.
 
 Zero new dependencies (pure Python 3.11 standard library).
 Allows plugging in dedicated local audio QC models — such as Brouhaha (C50 clarity),
@@ -128,7 +128,7 @@ def _invoke_http_batch(
         data=body,
         headers={
             "Content-Type": "application/json; charset=utf-8",
-            "User-Agent": "RVC-Dataset-Studio/1.0",
+            "User-Agent": "Audio-Dataset-Studio/1.0",
         },
         method="POST",
     )

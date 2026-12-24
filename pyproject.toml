@@ -1,7 +1,7 @@
 [project]
-name = "rvc-dataset-studio"
+name = "audio-dataset-studio"
 version = "1.0.0"
-description = "RVC audio slice physical triage, DAW blind review, Gemini decision copilot, separated vocal stem QC & dataset exporter"
+description = "Audio slice physical triage, DAW blind review, Gemini decision copilot, separated vocal stem QC & dataset packer"
 readme = "README.md"
 license = "LicenseRef-MITNC-1.0"
 license-files = ["LICENSE"]

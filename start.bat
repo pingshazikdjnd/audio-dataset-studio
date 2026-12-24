@@ -27,7 +27,7 @@ if exist ".venv\Scripts\python.exe" (
 set "EXIT_CODE=%ERRORLEVEL%"
 if NOT "%EXIT_CODE%"=="0" (
     echo.
-    echo [Error] RVC Dataset Studio exited with code %EXIT_CODE%.
+    echo [Error] Audio Dataset Studio exited with code %EXIT_CODE%.
     pause
 )
 exit /b %EXIT_CODE%

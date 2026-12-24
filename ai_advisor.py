@@ -1,5 +1,5 @@
 """
-Zero-new-dependency Gemini multimodal decision advisor for RVC Dataset Studio.
+Zero-new-dependency Gemini multimodal decision advisor for Audio Dataset Studio.
 
 Uses ONLY Python 3.11 standard library for HTTP/HTTPS/SOCKS5 networking + audio
 encoding alongside existing numpy/scipy/soundfile:
@@ -477,7 +477,7 @@ def _http_request(
 
     req_headers = dict(headers or {})
     if not any(k.lower() == "user-agent" for k in req_headers):
-        req_headers["User-Agent"] = "RVC-Dataset-Studio/1.0"
+        req_headers["User-Agent"] = "Audio-Dataset-Studio/1.0"
 
     try:
         conn.request(method.upper(), path, body=body, headers=req_headers)
@@ -1474,7 +1474,7 @@ def _interpret_clip_decisions(
     }
     label = bkt_map.get(bkt_choice, "B_备选")
 
-    # Deterministic composition enforcing RVC dataset redlines
+    # Deterministic composition enforcing clean vocal dataset redlines
     if reverb_risk == "heavy" or harmony_risk == "obvious" or tune_risk == "autotune_or_ele":
         label = "Trash_淘汰"
     elif f0_hz > eff_high_f0_hz and label == "A_主力":
@@ -1549,7 +1549,7 @@ def inspect_separated_stem(
 
     if protocol == "gemini_decisions":
         telemetry = {
-            "task": "RVC separated vocal stem pre-slicing dry/clean QC",
+            "task": "Separated vocal stem pre-slicing dry/clean QC",
             "file": rel_path,
             "audio_scope": scope_note,
             "channels": cpu_meta.get("channels", 1),
@@ -1572,7 +1572,7 @@ def inspect_separated_stem(
             },
             "has_reverb": {
                 "type": "noul",
-                "instructions": "Does the separated vocal still contain noticeable artificial reverb, hall echo, or wet spatial delay tail unsuitable for clean dry RVC training?",
+                "instructions": "Does the separated vocal still contain noticeable artificial reverb, hall echo, or wet spatial delay tail unsuitable for clean dry vocal training?",
                 "criteria": {
                     "true_description": "Audible reverb tail, wet room echo, or stereo spatial wash is present.",
                     "false_description": "Voice sounds dry and close-mic, with negligible or absent reverb.",
@@ -1598,7 +1598,7 @@ def inspect_separated_stem(
             },
             "stem_verdict": {
                 "type": "choice",
-                "instructions": "Based strictly on RVC dataset standards requiring clean, dry, single-voice vocals, choose the overall screening recommendation for this track.",
+                "instructions": "Based strictly on vocal training dataset standards requiring clean, dry, single-voice vocals, choose the overall screening recommendation for this track.",
                 "criteria": {
                     "keep_clean": "Clean dry solo lead vocal ready to be sliced directly into training data.",
                     "caution_partial": "Overall usable dry vocal quality, with only brief local harmonies or light ambience needing manual trimming.",
@@ -1630,7 +1630,7 @@ def inspect_separated_stem(
         )
 
     prompt = (
-        "你是一位资深 RVC / SVC 歌声合成数据集质检工程师。现在我刚用人声分离模型从歌曲中提取出干音（准备切分成训练集），"
+        "你是一位资深歌声/人声训练集质检工程师。现在我刚用人声分离模型从歌曲中提取出干音（准备切分成训练集），"
         "请你**直接仔细听这段音频本身**，判断它是否还残留【混响】、【和声/双声部/垫音】或【伴奏泄露】，辅助决定这首歌能否拿去切片训练。\n\n"
         f"音频说明：{scope_note}\n"
         f"辅助声学测量（供交叉参考，一切以你实际听到的听感为准）：\n"
@@ -1639,7 +1639,7 @@ def inspect_separated_stem(
         f"- 有效高频上限：{hf} Hz；立体声声道数：{cpu_meta.get('channels', 1)}\n\n"
         "判定原则（务必严格）：\n"
         "1. **混响 (reverb_level)**：干涩贴耳无空间感为 none；极微弱自然房混但完全不影响人声轮廓为 slight；"
-        "能听出明显回声/大厅/KTV空间感为 moderate 或 heavy（moderate/heavy 会严重污染 RVC 音色！）。\n"
+        "能听出明显回声/大厅/KTV空间感为 moderate 或 heavy（moderate/heavy 会严重污染训练音色！）。\n"
         "2. **和声/叠音 (harmony_level)**：全程纯单人单声部主唱为 none；仅个别段落（如副歌某几句）有伴唱/八度叠音/和声为 partial；"
         "大段存在双声部或明显背景和声垫音为 heavy。\n"
         "3. **伴奏泄露 (bgm_bleed)**：鼓点、贝斯、吉他、钢琴或合成器残留。\n"
@@ -1726,7 +1726,7 @@ def advise_review_clip(
 
     if protocol == "gemini_decisions":
         clip_ctx = {
-            "task": "RVC blind review clip quality triage",
+            "task": "Audio blind review clip quality triage",
             "rel_path": item_meta.get("rel_path", clip_path.name),
             "song_group": item_meta.get("song_group", "--"),
             "duration_sec": item_meta.get("duration_sec", 0),
@@ -1776,7 +1776,7 @@ def advise_review_clip(
             },
             "vocal_naturalness": {
                 "type": "score",
-                "instructions": "Rate overall suitability for natural breathable RVC voice cloning (higher = cleaner, more relaxed, natural timbre; penalize heavy reverb, harmonies, electronic tuning, or strained tight belts).",
+                "instructions": "Rate overall suitability for natural breathable vocal training (higher = cleaner, more relaxed, natural timbre; penalize heavy reverb, harmonies, electronic tuning, or strained tight belts).",
                 "criteria": [
                     "Unusable: heavy reverb, harmonies, BGM bleed, severe clipping, or obvious Auto-Tune artifacts.",
                     "Marginal: noticeably strained/tight throat compression, dull/noisy, or minor vocal blemishes.",
@@ -1786,7 +1786,7 @@ def advise_review_clip(
             },
             "clip_bucket": {
                 "type": "choice",
-                "instructions": "Select the best RVC dataset bucket considering is_above_high_cutoff and vocal quality. Use bucket_c only when is_above_high_cutoff is true and clean; use bucket_trash for reverb, harmony, bleed, robotic Auto-Tune, or overly tight strained voice.",
+                "instructions": "Select the best vocal dataset bucket considering is_above_high_cutoff and vocal quality. Use bucket_c only when is_above_high_cutoff is true and clean; use bucket_trash for reverb, harmony, bleed, robotic Auto-Tune, or overly tight strained voice.",
                 "criteria": {
                     "bucket_a": "Core natural relaxed dry solo vocal (at or below high-pitch cutoff) ready for A_main.",
                     "bucket_b": "Decent acceptable solo vocal for secondary fallback B_standby.",
@@ -1815,7 +1815,7 @@ def advise_review_clip(
         )
 
     prompt = (
-        "你是一位资深 RVC 女声数据集盲审助手。请结合实际听到的这段音频与下方声学参数，给出该切片的【参考归类建议】（最终决定权仍在人耳）。\n\n"
+        "你是一位资深人声数据集盲审助手。请结合实际听到的这段音频与下方声学参数，给出该切片的【参考归类建议】（最终决定权仍在人耳）。\n\n"
         f"切片信息：\n"
         f"- 文件：{item_meta.get('rel_path', clip_path.name)}（歌曲分组：{item_meta.get('song_group', '--')}）\n"
         f"- 时长：{item_meta.get('duration_sec', 0)}s | 中位基频：{f0} Hz ({note}) | 本数据集高音分流线：{eff_high_f0_hz:.1f} Hz\n"

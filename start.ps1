@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  RVC Dataset Studio 一键启动脚本 (Windows 10 / PowerShell 7)
+  Audio Dataset Studio 一键启动脚本 (Windows 10 / PowerShell 7)
 .EXAMPLE
   .\start.ps1
   .\start.ps1 -Port 8001
@@ -24,8 +24,8 @@ Set-Location -LiteralPath $PSScriptRoot
 
 $env:PYTHONUTF8 = "1"
 $env:PYTHONIOENCODING = "utf-8"
-$env:RVC_STUDIO_HOST = $BindHost
-$env:RVC_STUDIO_PORT = "$Port"
+$env:AUDIO_STUDIO_HOST = $BindHost
+$env:AUDIO_STUDIO_PORT = "$Port"
 
 $url = "http://${BindHost}:${Port}"
 
@@ -82,7 +82,7 @@ if (-not $pythonExe) {
 $pyVer = (& $pythonExe -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')").Trim()
 Write-Host "[环境] Python $pyVer [$runtimeDesc] ($pythonExe)" -ForegroundColor Cyan
 
-# 2. Check if port is already serving RVC Dataset Studio or occupied
+# 2. Check if port is already serving Audio Dataset Studio or occupied
 $listener = Get-NetTCPConnection -LocalAddress $BindHost -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
 if (-not $listener) {
     $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
@@ -92,7 +92,7 @@ if ($listener) {
     try {
         $resp = Invoke-WebRequest -Uri "$url/api/tasks" -TimeoutSec 2 -UseBasicParsing -ErrorAction Stop
         if ($resp.StatusCode -eq 200) {
-            Write-Host "[提示] RVC Dataset Studio 已在 $url 运行，正在为你打开浏览器..." -ForegroundColor Green
+            Write-Host "[提示] Audio Dataset Studio 已在 $url 运行，正在为你打开浏览器..." -ForegroundColor Green
             if (-not $NoBrowser) {
                 Start-Process $url
             }
@@ -126,7 +126,7 @@ if (-not $NoBrowser) {
     } -ArgumentList $url
 }
 
-Write-Host "[启动] 正在启动 RVC Dataset Studio ($url) ..." -ForegroundColor Green
+Write-Host "[启动] 正在启动 Audio Dataset Studio ($url) ..." -ForegroundColor Green
 Write-Host "[提示] 按 Ctrl + C 可随时安全停止服务。" -ForegroundColor DarkGray
 
 try {

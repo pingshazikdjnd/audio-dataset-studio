@@ -1,5 +1,5 @@
 """
-Task persistence and external CSV association for RVC Dataset Studio.
+Task persistence and external CSV association for Audio Dataset Studio.
 100% non-destructive: never moves, modifies, or deletes source WAV files.
 All file I/O explicitly uses UTF-8 for Windows Chinese path & text safety.
 """

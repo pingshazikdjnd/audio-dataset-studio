@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>RVC Dataset Studio — 专业音频预排雷 · DAW 盲审 · 组装导出</title>
+  <title>Audio Dataset Studio — 音频数据粗筛 · DAW 人工盲审 · 训练集打包</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2309090b'/%3E%3Crect x='1' y='1' width='30' height='30' rx='7' fill='none' stroke='%2327272a' stroke-width='1.5'/%3E%3Crect x='7' y='12' width='3.2' height='8' rx='1.6' fill='%2338bdf8'/%3E%3Crect x='14.4' y='7' width='3.2' height='18' rx='1.6' fill='%2310b981'/%3E%3Crect x='21.8' y='10' width='3.2' height='12' rx='1.6' fill='%2338bdf8'/%3E%3C/svg%3E">
   <script>
     try {
-      const p = JSON.parse(localStorage.getItem("rvc_studio_ui_prefs") || "{}");
+      const p = JSON.parse(localStorage.getItem("audio_studio_ui_prefs") || "{}");
       if (p.theme) document.documentElement.dataset.theme = p.theme;
     } catch (_) {}
   </script>
@@ -61,7 +61,7 @@
       <div class="topbar-left">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="brand-name">RVC Studio</span>
+          <span class="brand-name">Audio Studio</span>
         </div>
         <span class="topbar-divider" aria-hidden="true"></span>
         <div class="task-controls">
@@ -125,7 +125,7 @@
       <div class="empty-emblem">
         <svg class="ico ico-lg"><use href="#ico-wave"/></svg>
       </div>
-      <h2>RVC Dataset Studio</h2>
+      <h2>Audio Dataset Studio</h2>
       <p>100% 非破坏式本地声学工作站：机器只负责排物理硬伤与挂载声学特征，绝不替人耳评判音色好坏，绝不移动或修改任何原始 WAV 文件。</p>
       <div class="btn-row" style="justify-content:center">
         <button id="btnEmptyCreate" class="btn btn-primary" type="button">
@@ -1788,9 +1788,9 @@
             </div>
           </div>
 
-          <!-- ZONE ③: Dry-Run Preview, RVC Steps, Val Holdout & Latest Result -->
+          <!-- ZONE ③: Dry-Run Preview, Training Steps, Val Holdout & Latest Result -->
           <div id="pkSecPreview" class="pk-stage-section">
-            <div class="pk-sec-label"><span>③ 抽样预演对比 · RVC 训练步数估算 &amp; 验证集留样</span></div>
+            <div class="pk-sec-label"><span>③ 抽样预演对比 · 训练步数估算 &amp; 验证集留样</span></div>
 
             <!-- Latest Pack Export Result (revealed right here upon export completion) -->
             <div id="pkResultCard" class="card pk-result-highlight hidden">
@@ -1813,7 +1813,7 @@
 
             <div class="card card-compact pk-preview-card">
               <div class="pk-preview-split">
-                <!-- Left half: 3-stage comparison table + RVC steps -->
+                <!-- Left half: 3-stage comparison table + training steps -->
                 <div class="pk-preview-left">
                   <div class="pk-subhead-row">
                     <h4>三阶段对比（底池 vs 过滤后 vs 最终抽样）</h4>
@@ -1834,10 +1834,10 @@
                     </table>
                   </div>
 
-                  <!-- RVC Training Steps Estimator Strip -->
+                  <!-- Training Steps Estimator Strip -->
                   <div class="pk-steps-box">
                     <div class="pk-steps-head">
-                      <strong class="h-with-ico"><svg class="ico ico-sm ico-cyan"><use href="#ico-cpu"/></svg>RVC 训练步数与 BS 综合估算</strong>
+                      <strong class="h-with-ico"><svg class="ico ico-sm ico-cyan"><use href="#ico-cpu"/></svg>训练步数与 BS 综合估算</strong>
                       <div class="pk-steps-controls">
                         <button id="pkBtnRecBs" class="pk-rec-bs-btn mono" type="button" title="按总时长、均长、短切片与条数综合推荐的 Batch Size，点击采用">推荐 BS --</button>
                         <div class="opt-cap-input">
