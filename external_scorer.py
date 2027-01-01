@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import math
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -31,7 +32,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from storage import BASE_DIR, now_iso
+from storage import BASE_DIR, RESOURCE_DIR, is_frozen, now_iso
 
 
 def _normalize_clip_score(raw: dict[str, Any], default_model: str) -> dict[str, Any]:
@@ -65,8 +66,25 @@ def _resolve_cli_argv(command: str) -> list[str]:
     cleaned = [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in ('"', "'") else p for p in parts]
     # Map bare `python` / `python3` to the exact active interpreter for reliability
     if cleaned[0].lower() in ("python", "python3", "py"):
-        cleaned[0] = sys.executable
+        if is_frozen():
+            ext_py = shutil.which("python3") or shutil.which("python") or shutil.which("py")
+            if not ext_py:
+                raise RuntimeError(
+                    "当前为独立打包版，未在系统 PATH 中检测到 Python 解释器。"
+                    "请在命令中填写外部 Python 完整路径（如 python.exe），或改用 HTTP 服务模式。"
+                )
+            cleaned[0] = ext_py
+        else:
+            cleaned[0] = sys.executable
     return cleaned
+
+
+def _resolve_cli_cwd(argv: list[str]) -> Path:
+    if len(argv) >= 2:
+        cand = Path(argv[1])
+        if not cand.is_absolute() and not (BASE_DIR / cand).exists() and (RESOURCE_DIR / cand).exists():
+            return RESOURCE_DIR
+    return BASE_DIR
 
 
 def _invoke_cli_batch(
@@ -82,7 +100,7 @@ def _invoke_cli_batch(
         input=stdin_bytes,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        cwd=str(BASE_DIR),
+        cwd=str(_resolve_cli_cwd(argv)),
         timeout=timeout_sec,
         check=False,
     )

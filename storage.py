@@ -11,12 +11,60 @@ import json
 import os
 import re
 import shutil
+import sys
 import threading
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-BASE_DIR = Path(__file__).resolve().parent
+
+def is_frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
+def _is_dir_writable(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / f".write_test_{os.getpid()}_{uuid.uuid4().hex}.tmp"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except Exception:
+        return False
+
+
+def _resolve_resource_dir() -> Path:
+    if is_frozen():
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return Path(meipass).resolve()
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def _resolve_data_dir() -> Path:
+    override = (os.environ.get("AUDIO_STUDIO_DATA_DIR") or "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    if not is_frozen():
+        return Path(__file__).resolve().parent
+    if sys.platform == "darwin":
+        return (Path.home() / "Library" / "Application Support" / "AudioDatasetStudio").resolve()
+    if os.name == "nt":
+        exe_dir = Path(sys.executable).resolve().parent
+        if _is_dir_writable(exe_dir):
+            return exe_dir
+        local_app = (os.environ.get("LOCALAPPDATA") or "").strip()
+        base = Path(local_app) if local_app else (Path.home() / "AppData" / "Local")
+        return (base / "AudioDatasetStudio").resolve()
+    xdg = (os.environ.get("XDG_DATA_HOME") or "").strip()
+    base = Path(xdg) if xdg else (Path.home() / ".local" / "share")
+    return (base / "audio-dataset-studio").resolve()
+
+
+RESOURCE_DIR = _resolve_resource_dir()
+BASE_DIR = _resolve_data_dir()
 PROJECTS_DIR = BASE_DIR / "projects"
 EXPORTS_DIR = BASE_DIR / "exports"
 STEM_SESSIONS_DIR = PROJECTS_DIR / "stem_sessions"

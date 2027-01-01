@@ -8,6 +8,10 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+dist/
+build/
+desktop-dist/
+node_modules/
 
 # Runtime user data, datasets, secrets & exports (NEVER commit to GitHub!)
 projects/

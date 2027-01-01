@@ -63,6 +63,7 @@ from storage import (
     EXPORTS_DIR,
     HUMAN_LABELS,
     MAX_UNDO_STACK,
+    RESOURCE_DIR,
     create_stem_session,
     create_task,
     delete_stem_session,
@@ -99,7 +100,7 @@ from storage import (
     validate_wallpaper_path,
 )
 
-STATIC_DIR = BASE_DIR / "static"
+STATIC_DIR = RESOURCE_DIR / "static"
 
 app = FastAPI(
     title="Audio Dataset Studio",
@@ -727,8 +728,17 @@ def api_pick_path(req: PickPathRequest) -> JSONResponse:
         env = dict(os.environ)
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
+        if getattr(sys, "frozen", False):
+            cmd = [sys.executable, "--pick-path", payload]
+        elif sys.platform == "darwin":
+            from path_picker import pick_path_via_osascript
+
+            chosen_path = pick_path_via_osascript(json.loads(payload))
+            return JSONResponse({"cancelled": not bool(chosen_path), "path": chosen_path})
+        else:
+            cmd = [sys.executable, "-c", picker_script, payload]
         proc = subprocess.run(
-            [sys.executable, "-c", picker_script, payload],
+            cmd,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -1522,7 +1532,9 @@ def api_get_env_info() -> JSONResponse:
 
     in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
     lock_files = [
-        name for name in ("pyproject.toml", "uv.lock", "requirements.txt") if (BASE_DIR / name).is_file()
+        name
+        for name in ("pyproject.toml", "uv.lock", "requirements.txt")
+        if (RESOURCE_DIR / name).is_file() or (BASE_DIR / name).is_file()
     ]
     lock_desc = " + ".join(lock_files) if lock_files else "无锁文件"
     py_strategy = (
