@@ -63,7 +63,18 @@
 
 ---
 
-## 环境与安装启动
+## 下载桌面版（推荐 · 无需安装 Python / uv）
+
+直接前往 [**GitHub Releases**](https://github.com/pingshazikdjnd/audio-dataset-studio/releases/latest) 下载对应系统的安装包即可双击使用，**无需安装 Python 或 `uv`**：
+
+| 平台 | 文件说明 |
+| :--- | :--- |
+| **Windows 64 位** | `*-setup.exe`（推荐，安装到当前用户目录，无需管理员权限）或 `*-portable.zip`（解压到任意盘双击 `audio-dataset-studio.exe`） |
+| **macOS (Apple Silicon / Intel)** | 分别对应 `*-macos-arm64.dmg` 与 `*-macos-x64.dmg`；拖入「应用程序」后若提示未签名/已损坏，在终端执行一次 `xattr -cr "/Applications/Audio Dataset Studio.app"` 即可打开 |
+
+---
+
+## 源码运行（环境与安装启动）
 
 Python 要求：`3.11`（`pyproject.toml` 锁定 `>=3.11,<3.12`，依赖均在 PyPI 提供预编译 Wheel，无需安装 PyTorch / CUDA）。
 
