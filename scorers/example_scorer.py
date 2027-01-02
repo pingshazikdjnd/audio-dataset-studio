@@ -37,7 +37,13 @@ def score_one_clip(abs_path: Path) -> dict[str, Any]:
       # return {"c50_db": c50_db, "reverb_prob": reverb_prob, "bad_score": reverb_prob, "label": "wet" if c50_db <= 10 else "clean"}
     """
     m = analyze_wav_reverb_only(abs_path)
-    rev_score = float(m.get("reverb_risk_score") or 0.0)
+    raw_score = m.get("reverb_risk_score")
+    if raw_score is None:
+        return {
+            "label": "skipped",
+            "note": "音频过短或纯静音，跳过单声道混响代理评分",
+        }
+    rev_score = float(raw_score)
     reverb_prob = round(max(0.0, min(1.0, rev_score / 100.0)), 3)
     # Approximate C50-style clarity proxy (dB) mapped from mono DSP score for interface testing
     c50_proxy = round(24.0 - (rev_score * 0.22), 1)
@@ -52,6 +58,10 @@ def score_one_clip(abs_path: Path) -> dict[str, Any]:
 
 
 def main() -> None:
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     raw = sys.stdin.read()
     req = json.loads(raw) if raw.strip() else {}
     clips = req.get("clips") or []

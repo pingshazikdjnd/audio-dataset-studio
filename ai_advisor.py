@@ -17,6 +17,7 @@ import base64
 import http.client
 import io
 import json
+import logging
 import math
 import re
 import socket
@@ -26,6 +27,7 @@ import threading
 import time
 import urllib.parse
 import wave
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Callable
 
@@ -71,6 +73,7 @@ class _DecisionsRateLimiter:
         self._windows: dict[str, list[dict[str, Any]]] = {}
         self._cooldown_until: dict[str, float] = {}
         self._waiting_count: dict[str, int] = {}
+        self._in_flight: dict[str, int] = {}
         self._seq = 0
 
     def _prune_unlocked(self, mid: str, now: float) -> list[dict[str, Any]]:
@@ -114,15 +117,16 @@ class _DecisionsRateLimiter:
             if cancel_check and cancel_check():
                 raise CancelledByUserError("用户已请求停止")
 
-            if rpd > 0:
-                daily = load_ai_daily_usage(mid)
-                if daily["requests"] >= rpd:
-                    raise QuotaLimitReachedError(
-                        f"模型「{mid}」今日已达免费层 RPD 上限（{daily['requests']} / {rpd} 次），已自动停止以保护额度。"
-                    )
-
             wait_sec = 0.0
             with self._lock:
+                if rpd > 0:
+                    daily = load_ai_daily_usage(mid)
+                    in_flight_n = int(self._in_flight.get(mid, 0))
+                    if int(daily["requests"]) + in_flight_n >= rpd:
+                        raise QuotaLimitReachedError(
+                            f"模型「{mid}」今日已达免费层 RPD 上限（{daily['requests']} / {rpd} 次），已自动停止以保护额度。"
+                        )
+
                 now = time.monotonic()
                 win = self._prune_unlocked(mid, now)
                 cd = float(self._cooldown_until.get(mid, 0.0))
@@ -150,6 +154,7 @@ class _DecisionsRateLimiter:
                     self._seq += 1
                     rid = self._seq
                     win.append({"id": rid, "ts": now, "tokens": est_tok})
+                    self._in_flight[mid] = self._in_flight.get(mid, 0) + 1
                     return rid
 
                 self._waiting_count[mid] = self._waiting_count.get(mid, 0) + 1
@@ -164,6 +169,7 @@ class _DecisionsRateLimiter:
         mid = _normalize_model_id(model) or "default"
         tok = max(0, int(actual_tokens))
         with self._lock:
+            self._in_flight[mid] = max(0, self._in_flight.get(mid, 0) - 1)
             for e in self._windows.get(mid, []):
                 if e["id"] == rid:
                     if tok > 0:
@@ -174,6 +180,7 @@ class _DecisionsRateLimiter:
     def release(self, model: str, rid: int, is_429: bool = False, retry_after_sec: float = 0.0) -> None:
         mid = _normalize_model_id(model) or "default"
         with self._lock:
+            self._in_flight[mid] = max(0, self._in_flight.get(mid, 0) - 1)
             now = time.monotonic()
             win = self._windows.get(mid)
             if win is not None and not is_429:
@@ -236,7 +243,13 @@ def _parse_retry_after_sec(resp_headers: dict[str, str], default_sec: float) -> 
             if 1.0 <= v <= 120.0:
                 return v
         except ValueError:
-            pass
+            try:
+                dt = parsedate_to_datetime(ra)
+                diff = dt.timestamp() - time.time()
+                if 1.0 <= diff <= 120.0:
+                    return diff
+            except Exception:
+                pass
     return default_sec
 
 
@@ -328,6 +341,59 @@ def _recv_exact(sock: socket.socket, n: int) -> bytes:
     return bytes(buf)
 
 
+def _sanitize_proxy_url(proxy_url: str) -> str:
+    try:
+        pu = urllib.parse.urlparse(proxy_url)
+        scheme = pu.scheme or "http"
+        host = pu.hostname or ""
+        port = f":{pu.port}" if pu.port else ""
+        return f"{scheme}://{host}{port}" if host else f"{scheme}://***"
+    except Exception:
+        return "<invalid-proxy>"
+
+
+def _http_proxy_connect(
+    pu: urllib.parse.ParseResult,
+    dest_host: str,
+    dest_port: int,
+    timeout: float,
+) -> socket.socket:
+    scheme = (pu.scheme or "http").lower()
+    p_host = pu.hostname or ""
+    p_port = pu.port or (443 if scheme == "https" else 80)
+    raw_sock = socket.create_connection((p_host, p_port), timeout=timeout)
+    try:
+        if scheme == "https":
+            raw_sock = ssl.create_default_context().wrap_socket(raw_sock, server_hostname=p_host)
+        connect_req = (
+            f"CONNECT {dest_host}:{dest_port} HTTP/1.1\r\n"
+            f"Host: {dest_host}:{dest_port}\r\n"
+        )
+        if pu.username or pu.password:
+            cred = f"{urllib.parse.unquote(pu.username or '')}:{urllib.parse.unquote(pu.password or '')}"
+            token = base64.b64encode(cred.encode("utf-8")).decode("ascii")
+            connect_req += f"Proxy-Authorization: Basic {token}\r\n"
+        connect_req += "\r\n"
+        raw_sock.sendall(connect_req.encode("ascii"))
+
+        buf = bytearray()
+        while b"\r\n\r\n" not in buf and len(buf) < 16384:
+            chunk = raw_sock.recv(1024)
+            if not chunk:
+                break
+            buf.extend(chunk)
+        status_line = buf.split(b"\r\n", 1)[0].decode("latin-1", errors="replace")
+        if not re.match(r"^HTTP/\d(?:\.\d)?\s+200\b", status_line):
+            raise ConnectionError(f"HTTP 代理 CONNECT 失败: {status_line}")
+        return raw_sock
+    except Exception:
+        try:
+            raw_sock.close()
+        except OSError:
+            pass
+        raise
+
+
 class _ProxiedHTTPSConnection(http.client.HTTPSConnection):
     def __init__(
         self,
@@ -349,7 +415,7 @@ class _ProxiedHTTPSConnection(http.client.HTTPSConnection):
         scheme = (pu.scheme or "http").lower()
         p_host = pu.hostname
         if not p_host:
-            raise ValueError(f"代理地址格式错误: {self._proxy_url}")
+            raise ValueError(f"代理地址格式错误: {_sanitize_proxy_url(self._proxy_url)}")
         target_port = self.port or 443
 
         if scheme in ("socks5", "socks5h"):
@@ -364,34 +430,24 @@ class _ProxiedHTTPSConnection(http.client.HTTPSConnection):
                 username=urllib.parse.unquote(pu.username or ""),
                 password=urllib.parse.unquote(pu.password or ""),
             )
-            self.sock = self._context.wrap_socket(raw_sock, server_hostname=self.host)
+            try:
+                self.sock = self._context.wrap_socket(raw_sock, server_hostname=self.host)
+            except Exception:
+                try:
+                    raw_sock.close()
+                except OSError:
+                    pass
+                raise
         elif scheme in ("http", "https"):
-            p_port = pu.port or (443 if scheme == "https" else 80)
-            raw_sock = socket.create_connection((p_host, p_port), timeout=self.timeout)
-            if scheme == "https":
-                raw_sock = ssl.create_default_context().wrap_socket(raw_sock, server_hostname=p_host)
-            connect_req = (
-                f"CONNECT {self.host}:{target_port} HTTP/1.1\r\n"
-                f"Host: {self.host}:{target_port}\r\n"
-            )
-            if pu.username or pu.password:
-                cred = f"{urllib.parse.unquote(pu.username or '')}:{urllib.parse.unquote(pu.password or '')}"
-                token = base64.b64encode(cred.encode("utf-8")).decode("ascii")
-                connect_req += f"Proxy-Authorization: Basic {token}\r\n"
-            connect_req += "\r\n"
-            raw_sock.sendall(connect_req.encode("ascii"))
-
-            buf = bytearray()
-            while b"\r\n\r\n" not in buf and len(buf) < 16384:
-                chunk = raw_sock.recv(1024)
-                if not chunk:
-                    break
-                buf.extend(chunk)
-            status_line = buf.split(b"\r\n", 1)[0].decode("latin-1", errors="replace")
-            if " 200 " not in status_line:
-                raw_sock.close()
-                raise ConnectionError(f"HTTP 代理 CONNECT 失败: {status_line}")
-            self.sock = self._context.wrap_socket(raw_sock, server_hostname=self.host)
+            raw_sock = _http_proxy_connect(pu, self.host, target_port, timeout=float(self.timeout or 60.0))
+            try:
+                self.sock = self._context.wrap_socket(raw_sock, server_hostname=self.host)
+            except Exception:
+                try:
+                    raw_sock.close()
+                except OSError:
+                    pass
+                raise
         else:
             raise ValueError(f"不支持的代理协议: {scheme}（请使用 http:// 或 socks5h://）")
 
@@ -415,7 +471,7 @@ class _ProxiedHTTPConnection(http.client.HTTPConnection):
         scheme = (pu.scheme or "http").lower()
         p_host = pu.hostname
         if not p_host:
-            raise ValueError(f"代理地址格式错误: {self._proxy_url}")
+            raise ValueError(f"代理地址格式错误: {_sanitize_proxy_url(self._proxy_url)}")
         target_port = self.port or 80
         if scheme in ("socks5", "socks5h"):
             self.sock = _socks5_connect(
@@ -428,24 +484,10 @@ class _ProxiedHTTPConnection(http.client.HTTPConnection):
                 username=urllib.parse.unquote(pu.username or ""),
                 password=urllib.parse.unquote(pu.password or ""),
             )
+        elif scheme in ("http", "https"):
+            self.sock = _http_proxy_connect(pu, self.host, target_port, timeout=float(self.timeout or 60.0))
         else:
-            # HTTP-over-HTTP-proxy works via direct proxy socket when full URL is sent,
-            # but we use CONNECT for clean path handling consistently.
-            p_port = pu.port or 80
-            raw_sock = socket.create_connection((p_host, p_port), timeout=self.timeout)
-            connect_req = f"CONNECT {self.host}:{target_port} HTTP/1.1\r\nHost: {self.host}:{target_port}\r\n\r\n"
-            raw_sock.sendall(connect_req.encode("ascii"))
-            buf = bytearray()
-            while b"\r\n\r\n" not in buf and len(buf) < 8192:
-                chunk = raw_sock.recv(1024)
-                if not chunk:
-                    break
-                buf.extend(chunk)
-            status_line = buf.split(b"\r\n", 1)[0].decode("latin-1", errors="replace")
-            if " 200 " not in status_line:
-                raw_sock.close()
-                raise ConnectionError(f"HTTP 代理连接失败: {status_line}")
-            self.sock = raw_sock
+            raise ValueError(f"不支持的代理协议: {scheme}（请使用 http:// 或 socks5h://）")
 
 
 def _http_request(
@@ -482,7 +524,9 @@ def _http_request(
     try:
         conn.request(method.upper(), path, body=body, headers=req_headers)
         resp = conn.getresponse()
-        raw_bytes = resp.read()
+        raw_bytes = resp.read(16 * 1024 * 1024 + 1)
+        if len(raw_bytes) > 16 * 1024 * 1024:
+            raise RuntimeError("AI 接口响应体超过 16MB 限制。")
         resp_headers = {k.lower(): v for k, v in resp.getheaders()}
         return resp.status, resp_headers, raw_bytes
     except (socket.timeout, TimeoutError) as exc:
@@ -548,12 +592,16 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     except Exception:
         pass
 
-    start = s.find("{")
-    end = s.rfind("}")
-    if start >= 0 and end > start:
-        parsed = json.loads(s[start : end + 1])
-        if isinstance(parsed, dict):
-            return parsed
+    decoder = json.JSONDecoder()
+    for idx, ch in enumerate(s):
+        if ch != "{":
+            continue
+        try:
+            parsed, _end = decoder.raw_decode(s, idx)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            continue
     raise ValueError(f"无法解析模型返回的 JSON: {s[:200]}")
 
 
@@ -566,6 +614,10 @@ def _encode_pcm16_wav_bytes(audio_2d: np.ndarray, sr: int) -> bytes:
     arr = np.asarray(audio_2d, dtype=np.float64)
     if arr.ndim == 1:
         arr = arr[:, np.newaxis]
+    if arr.ndim != 2 or arr.shape[1] == 0:
+        raise ValueError("无效音频声道维度")
+    if not bool(np.all(np.isfinite(arr))):
+        arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
     n_channels = min(2, arr.shape[1])
     arr = arr[:, :n_channels]
     # Gentle headroom guard without altering relative dynamics
@@ -598,9 +650,8 @@ def build_clip_wav_bytes_for_ai(clip_path: Path, max_bytes: int = 10 * 1024 * 10
     Prepare single slice audio for Gemini while preserving stereo channels if present
     (stereo differences carry key reverb & double-vocal cues).
     """
-    raw_bytes = clip_path.read_bytes()
-    if clip_path.suffix.lower() == ".wav" and len(raw_bytes) <= max_bytes:
-        return raw_bytes, "audio/wav"
+    if clip_path.suffix.lower() == ".wav" and clip_path.stat().st_size <= max_bytes:
+        return clip_path.read_bytes(), "audio/wav"
     data, sr = sf.read(str(clip_path), dtype="float64", always_2d=True)
     data, sr = _resample_if_needed(data, int(sr), 24000)
     return _encode_pcm16_wav_bytes(data, sr), "audio/wav"
@@ -733,17 +784,18 @@ def prepare_full_stem_for_ai(
     """
     ext = stem_path.suffix.lower()
     mime = _STEM_MIME_MAP.get(ext, "audio/wav")
-    raw = stem_path.read_bytes()
+    fsize = stem_path.stat().st_size
 
     if protocol in ("gemini_decisions", "gemini_native"):
-        if len(raw) <= max_inline_bytes:
+        raw = stem_path.read_bytes()
+        if fsize <= max_inline_bytes:
             return raw, mime, False
         # Can use Gemini Files API directly with raw file (no quality loss)
         return raw, mime, True
 
     # OpenAI compat does not have Google Files API; if > max_inline_bytes, compact to 16kHz PCM16 WAV
-    if len(raw) <= max_inline_bytes and ext == ".wav":
-        return raw, "audio/wav", False
+    if fsize <= max_inline_bytes and ext == ".wav":
+        return stem_path.read_bytes(), "audio/wav", False
     data, sr = sf.read(str(stem_path), dtype="float64", always_2d=True)
     if data.shape[1] > 2:
         data = data[:, :2]
@@ -828,9 +880,15 @@ def _gemini_upload_and_poll(
     st, hdrs, raw = _http_request("POST", start_url, headers=start_headers, body=meta_body, proxy_url=proxy_url, timeout_sec=timeout_sec)
     if st not in (200, 201):
         raise RuntimeError(_format_api_error(st, raw))
-    upload_url = hdrs.get("x-goog-upload-url")
+    upload_url = (hdrs.get("x-goog-upload-url") or "").strip()
     if not upload_url:
         raise RuntimeError("Gemini Files API 未返回 x-goog-upload-url（当前中转站可能不支持大文件上传，请切换为「智能摘要」模式）。")
+    up_parsed = urllib.parse.urlparse(upload_url)
+    base_parsed = urllib.parse.urlparse(root)
+    if up_parsed.scheme not in ("http", "https") or not up_parsed.hostname:
+        raise RuntimeError("Gemini Files API 返回了非法的上传地址。")
+    if base_parsed.scheme == "https" and up_parsed.scheme != "https":
+        raise RuntimeError("安全限制：HTTPS 接口返回的上传地址禁止降级为明文 HTTP。")
 
     put_headers = {
         "Content-Length": str(len(audio_bytes)),
@@ -842,7 +900,10 @@ def _gemini_upload_and_poll(
     )
     if st2 not in (200, 201):
         raise RuntimeError(_format_api_error(st2, raw2))
-    info = json.loads(raw2.decode("utf-8"))
+    try:
+        info = json.loads(raw2.decode("utf-8", errors="replace"))
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("Gemini Files API 返回了非 JSON 响应。") from exc
     fobj = info.get("file") or info
     file_uri = fobj.get("uri")
     file_name = fobj.get("name")
@@ -858,7 +919,18 @@ def _gemini_upload_and_poll(
             "GET", poll_url, headers={"x-goog-api-key": api_key}, proxy_url=proxy_url, timeout_sec=30
         )
         if pst == 200:
-            fobj = json.loads(praw.decode("utf-8"))
+            try:
+                polled = json.loads(praw.decode("utf-8", errors="replace"))
+                fobj = polled.get("file") or polled
+            except json.JSONDecodeError as exc:
+                raise RuntimeError("Gemini Files API 状态轮询返回非 JSON 响应。") from exc
+        elif pst >= 400:
+            raise RuntimeError(_format_api_error(pst, praw))
+    if fobj.get("state") == "FAILED":
+        err_msg = (fobj.get("error") or {}).get("message") or "文件处理失败"
+        raise RuntimeError(f"Gemini Files API 文件处理失败: {err_msg}")
+    if fobj.get("state") == "PROCESSING":
+        raise RuntimeError("Gemini Files API 处理音频超时（30s 仍处于 PROCESSING）。")
     return str(file_uri)
 
 
@@ -871,8 +943,8 @@ def _gemini_delete_uploaded_file(base_url: str, api_key: str, file_uri: str, pro
         root = v1beta_base[: -len("/v1beta")]
         del_url = f"{root}/v1beta/files/{m.group(1)}"
         _http_request("DELETE", del_url, headers={"x-goog-api-key": api_key}, proxy_url=proxy_url, timeout_sec=15)
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Failed to delete temporary Gemini file %s: %s", file_uri, exc)
 
 
 def _invoke_gemini_decisions(
@@ -898,7 +970,7 @@ def _invoke_gemini_decisions(
     base_url = str(cfg.get("base_url") or "https://generativelanguage.googleapis.com").rstrip("/")
     model = _normalize_model_id(str(cfg.get("model") or "gemini-decision-2"))
     proxy_url = str(cfg.get("proxy_url") or "").strip()
-    timeout_sec = int(cfg.get("timeout_sec") or 90)
+    timeout_sec = max(5, min(300, int(cfg.get("timeout_sec") or 90)))
     rpm_limit = int(cfg.get("rpm_limit", 200) if cfg.get("rpm_limit") is not None else 200)
     tpm_limit = int(cfg.get("tpm_limit", 50000) if cfg.get("tpm_limit") is not None else 50000)
     rpd_limit = int(cfg.get("rpd_limit", 10000) if cfg.get("rpd_limit") is not None else 10000)
@@ -975,12 +1047,16 @@ def _invoke_gemini_decisions(
                 raise RuntimeError(_format_api_error(status, raw, endpoint=endpoint, protocol="gemini_decisions"))
 
             if status == 200:
-                data = json.loads(raw.decode("utf-8"))
-                usage = data.get("usage") or {}
-                actual_tok = int(usage.get("total_input_tokens") or usage.get("total_tokens") or est_tokens)
+                try:
+                    data = json.loads(raw.decode("utf-8", errors="replace"))
+                    if not isinstance(data, dict) or not isinstance(data.get("answers"), dict):
+                        raise RuntimeError(f"Gemini Decisions API 返回格式异常: {raw[:200]!r}")
+                    usage = data.get("usage") or {}
+                    actual_tok = int(usage.get("total_input_tokens") or usage.get("total_tokens") or est_tokens)
+                except Exception:
+                    RATE_LIMITER.release(model, rid, is_429=False)
+                    raise
                 RATE_LIMITER.reconcile(model, rid, actual_tok)
-                if not isinstance(data.get("answers"), dict):
-                    raise RuntimeError(f"Gemini Decisions API 返回格式异常: {raw[:200]!r}")
                 return data
 
             RATE_LIMITER.release(model, rid, is_429=False)
@@ -1017,11 +1093,17 @@ def _invoke_multimodal_json(
     if not api_key:
         raise ValueError("尚未配置 Gemini API Key，请先打开右上角「设置 → 模型与接口」填入 Key。")
 
-    protocol = cfg.get("protocol", "gemini_decisions")
+    protocol = str(cfg.get("protocol") or "gemini_decisions").strip()
+    if protocol not in ("gemini_native", "openai_compat"):
+        raise ValueError(f"不支持的生成式接口协议: {protocol}")
     base_url = str(cfg.get("base_url") or "https://generativelanguage.googleapis.com").rstrip("/")
     model = _normalize_model_id(str(cfg.get("model") or "gemini-decision-2"))
     proxy_url = str(cfg.get("proxy_url") or "").strip()
-    timeout_sec = int(cfg.get("timeout_sec") or 90)
+    timeout_sec = max(5, min(300, int(cfg.get("timeout_sec") or 90)))
+    rpm_limit = int(cfg.get("rpm_limit", 200) if cfg.get("rpm_limit") is not None else 200)
+    tpm_limit = int(cfg.get("tpm_limit", 50000) if cfg.get("tpm_limit") is not None else 50000)
+    rpd_limit = int(cfg.get("rpd_limit", 10000) if cfg.get("rpd_limit") is not None else 10000)
+    est_tokens = _estimate_request_tokens(len(prompt_text), audio_duration_sec=10.0 if audio_bytes else 0.0, is_decisions=False)
 
     if model.lower().startswith("gemini-decision"):
         raise ValueError(
@@ -1066,28 +1148,15 @@ def _invoke_multimodal_json(
                 "contents": [{"role": "user", "parts": parts}],
                 "generationConfig": gen_cfg,
             }
-            status, _h, raw = _http_request(
-                "POST",
-                endpoint,
-                headers=headers,
-                body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-                proxy_url=proxy_url,
-                timeout_sec=timeout_sec,
+            rid = RATE_LIMITER.acquire(
+                model=model,
+                est_tokens=est_tokens,
+                rpm_limit=rpm_limit,
+                tpm_limit=tpm_limit,
+                rpd_limit=rpd_limit,
             )
-
-            # Fallback cleanly if a custom relay rejects responseSchema / responseMimeType
-            if status == 400 and response_schema is not None:
-                payload["generationConfig"] = {"responseMimeType": "application/json"}
-                status, _h, raw = _http_request(
-                    "POST",
-                    endpoint,
-                    headers=headers,
-                    body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-                    proxy_url=proxy_url,
-                    timeout_sec=timeout_sec,
-                )
-            if status == 400:
-                payload.pop("generationConfig", None)
+            status = 0
+            try:
                 status, _h, raw = _http_request(
                     "POST",
                     endpoint,
@@ -1097,19 +1166,53 @@ def _invoke_multimodal_json(
                     timeout_sec=timeout_sec,
                 )
 
-            if status != 200:
-                raise RuntimeError(_format_api_error(status, raw, endpoint=endpoint, protocol="gemini_native"))
+                # Fallback cleanly if a custom relay rejects responseSchema / responseMimeType
+                if status == 400 and response_schema is not None:
+                    payload["generationConfig"] = {"responseMimeType": "application/json"}
+                    status, _h, raw = _http_request(
+                        "POST",
+                        endpoint,
+                        headers=headers,
+                        body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                        proxy_url=proxy_url,
+                        timeout_sec=timeout_sec,
+                    )
+                if status == 400:
+                    payload.pop("generationConfig", None)
+                    status, _h, raw = _http_request(
+                        "POST",
+                        endpoint,
+                        headers=headers,
+                        body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                        proxy_url=proxy_url,
+                        timeout_sec=timeout_sec,
+                    )
 
-            data = json.loads(raw.decode("utf-8"))
-            cands = data.get("candidates") or []
-            if not cands:
-                fb = data.get("promptFeedback") or {}
-                raise RuntimeError(f"Gemini 未返回候选结果: {json.dumps(fb, ensure_ascii=False)}")
-            resp_parts = (cands[0].get("content") or {}).get("parts") or []
-            text_chunks = [str(p.get("text") or "") for p in resp_parts if p.get("text") and not p.get("thought")]
-            if not text_chunks:
-                text_chunks = [str(p.get("text") or "") for p in resp_parts if p.get("text")]
-            return _extract_json_object("\n".join(text_chunks))
+                if status == 429:
+                    RATE_LIMITER.release(model, rid, is_429=True, retry_after_sec=15.0)
+                    raise RuntimeError(_format_api_error(status, raw, endpoint=endpoint, protocol="gemini_native"))
+                if status != 200:
+                    RATE_LIMITER.release(model, rid, is_429=False)
+                    raise RuntimeError(_format_api_error(status, raw, endpoint=endpoint, protocol="gemini_native"))
+
+                data = json.loads(raw.decode("utf-8", errors="replace"))
+                cands = data.get("candidates") or []
+                if not cands:
+                    fb = data.get("promptFeedback") or {}
+                    raise RuntimeError(f"Gemini 未返回候选结果: {json.dumps(fb, ensure_ascii=False)}")
+                resp_parts = (cands[0].get("content") or {}).get("parts") or []
+                text_chunks = [str(p.get("text") or "") for p in resp_parts if p.get("text") and not p.get("thought")]
+                if not text_chunks:
+                    text_chunks = [str(p.get("text") or "") for p in resp_parts if p.get("text")]
+                parsed_obj = _extract_json_object("\n".join(text_chunks))
+                usage_meta = data.get("usageMetadata") or {}
+                actual_tok = int(usage_meta.get("totalTokenCount") or est_tokens)
+                RATE_LIMITER.reconcile(model, rid, actual_tok)
+                return parsed_obj
+            except Exception:
+                if status == 200 or status == 0:
+                    RATE_LIMITER.release(model, rid, is_429=False)
+                raise
         finally:
             if uploaded_uri:
                 _gemini_delete_uploaded_file(base_url, api_key, uploaded_uri, proxy_url)
@@ -1141,16 +1244,15 @@ def _invoke_multimodal_json(
             "messages": [{"role": "user", "content": content}],
             "response_format": {"type": "json_object"},
         }
-        status, _h, raw = _http_request(
-            "POST",
-            endpoint,
-            headers=headers,
-            body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-            proxy_url=proxy_url,
-            timeout_sec=timeout_sec,
+        rid = RATE_LIMITER.acquire(
+            model=model,
+            est_tokens=est_tokens,
+            rpm_limit=rpm_limit,
+            tpm_limit=tpm_limit,
+            rpd_limit=rpd_limit,
         )
-        if status == 400:
-            payload.pop("response_format", None)
+        status = 0
+        try:
             status, _h, raw = _http_request(
                 "POST",
                 endpoint,
@@ -1159,18 +1261,40 @@ def _invoke_multimodal_json(
                 proxy_url=proxy_url,
                 timeout_sec=timeout_sec,
             )
-        if status != 200:
-            raise RuntimeError(_format_api_error(status, raw, endpoint=endpoint, protocol="openai_compat"))
-        data = json.loads(raw.decode("utf-8"))
-        choices = data.get("choices") or []
-        if not choices:
-            raise RuntimeError("OpenAI 兼容接口未返回 choices。")
-        msg_content = (choices[0].get("message") or {}).get("content")
-        if isinstance(msg_content, list):
-            txt = "\n".join(str(x.get("text") or "") for x in msg_content if isinstance(x, dict))
-        else:
-            txt = str(msg_content or "")
-        return _extract_json_object(txt)
+            if status == 400:
+                payload.pop("response_format", None)
+                status, _h, raw = _http_request(
+                    "POST",
+                    endpoint,
+                    headers=headers,
+                    body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                    proxy_url=proxy_url,
+                    timeout_sec=timeout_sec,
+                )
+            if status == 429:
+                RATE_LIMITER.release(model, rid, is_429=True, retry_after_sec=15.0)
+                raise RuntimeError(_format_api_error(status, raw, endpoint=endpoint, protocol="openai_compat"))
+            if status != 200:
+                RATE_LIMITER.release(model, rid, is_429=False)
+                raise RuntimeError(_format_api_error(status, raw, endpoint=endpoint, protocol="openai_compat"))
+            data = json.loads(raw.decode("utf-8", errors="replace"))
+            choices = data.get("choices") or []
+            if not choices:
+                raise RuntimeError("OpenAI 兼容接口未返回 choices。")
+            msg_content = (choices[0].get("message") or {}).get("content")
+            if isinstance(msg_content, list):
+                txt = "\n".join(str(x.get("text") or "") for x in msg_content if isinstance(x, dict))
+            else:
+                txt = str(msg_content or "")
+            parsed_obj = _extract_json_object(txt)
+            usage_meta = data.get("usage") or {}
+            actual_tok = int(usage_meta.get("total_tokens") or est_tokens)
+            RATE_LIMITER.reconcile(model, rid, actual_tok)
+            return parsed_obj
+        except Exception:
+            if status == 200 or status == 0:
+                RATE_LIMITER.release(model, rid, is_429=False)
+            raise
 
 
 def fetch_upstream_models(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -1359,7 +1483,17 @@ def _top_score_level(ans: dict[str, Any], default_idx: int = 1) -> tuple[int, fl
             top_idx = int(max(probs.items(), key=lambda kv: float(kv[1]))[0])
         except (TypeError, ValueError):
             top_idx = default_idx
-    return top_idx, float(ans.get("score") or default_idx), float(ans.get("confidence") or 0.5)
+    score_raw = ans.get("score")
+    conf_raw = ans.get("confidence")
+    try:
+        score = float(default_idx if score_raw is None else score_raw)
+    except (TypeError, ValueError):
+        score = float(default_idx)
+    try:
+        conf = float(0.5 if conf_raw is None else conf_raw)
+    except (TypeError, ValueError):
+        conf = 0.5
+    return top_idx, score, conf
 
 
 def _interpret_stem_decisions(

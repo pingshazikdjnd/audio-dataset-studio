@@ -270,39 +270,58 @@ def list_packer_sources() -> dict[str, Any]:
         try:
             with open(ps_path, "r", encoding="utf-8") as fh:
                 pdata = json.load(fh)
+            if not isinstance(pdata, dict):
+                return
+            src_meta = pdata.get("source_meta") if isinstance(pdata.get("source_meta"), dict) else {}
+            cfg_meta = pdata.get("config") if isinstance(pdata.get("config"), dict) else {}
+            smp_meta = cfg_meta.get("sampling") if isinstance(cfg_meta.get("sampling"), dict) else {}
+            sel_meta = pdata.get("selected_train_summary") if isinstance(pdata.get("selected_train_summary"), dict) else {}
+            ov_meta = sel_meta.get("overview") if isinstance(sel_meta.get("overview"), dict) else {}
+            val_meta = pdata.get("val_summary") if isinstance(pdata.get("val_summary"), dict) else {}
+            sr_meta = sel_meta.get("recommended_sample_rate") if isinstance(sel_meta.get("recommended_sample_rate"), dict) else {}
             pack_history.append(
                 {
                     "pack_dir": pdata.get("pack_dir", resolved_dir),
                     "dir_name": entry.name,
                     "created_at": pdata.get("created_at", ""),
-                    "source_label": pdata.get("source_meta", {}).get("label", ""),
-                    "sampling_mode": pdata.get("config", {}).get("sampling_mode", pdata.get("config", {}).get("sampling", {}).get("sampling_mode", "")),
-                    "seed": pdata.get("config", {}).get("sampling", {}).get("seed", pdata.get("config", {}).get("seed", 42)),
-                    "train_count": pdata.get("selected_train_summary", {}).get("overview", {}).get("count", 0),
-                    "train_duration_min": pdata.get("selected_train_summary", {}).get("overview", {}).get("total_duration_min", 0.0),
-                    "val_count": pdata.get("val_summary", {}).get("count", 0),
+                    "source_label": src_meta.get("label", ""),
+                    "sampling_mode": cfg_meta.get("sampling_mode", smp_meta.get("sampling_mode", "")),
+                    "seed": smp_meta.get("seed", cfg_meta.get("seed", 42)),
+                    "train_count": ov_meta.get("count", 0),
+                    "train_duration_min": ov_meta.get("total_duration_min", 0.0),
+                    "val_count": val_meta.get("count", 0),
                     "zip_path": pdata.get("zip_path") or "",
-                    "recommended_sample_rate": pdata.get("selected_train_summary", {}).get("recommended_sample_rate", {}).get("recommended", ""),
+                    "recommended_sample_rate": sr_meta.get("recommended", ""),
                 }
             )
         except Exception:
             pass
 
     if TRAIN_PACKS_DIR.is_dir():
-        for entry in sorted(TRAIN_PACKS_DIR.iterdir(), key=lambda p: p.name, reverse=True):
-            if entry.is_dir():
-                _collect_pack_summary(entry)
+        try:
+            for entry in sorted(TRAIN_PACKS_DIR.iterdir(), key=lambda p: p.name, reverse=True):
+                if entry.is_dir() and not entry.name.startswith(".tmp_"):
+                    _collect_pack_summary(entry)
+        except OSError:
+            pass
 
     with _CUSTOM_PACK_ROOTS_LOCK:
         extra_roots = list(_CUSTOM_PACK_ROOTS)
     for root in extra_roots:
-        if root.is_dir() and root != TRAIN_PACKS_DIR.resolve():
-            for entry in sorted(root.iterdir(), key=lambda p: p.name, reverse=True):
-                if entry.is_dir():
-                    _collect_pack_summary(entry)
+        try:
+            if root.is_dir() and root != TRAIN_PACKS_DIR.resolve():
+                for entry in sorted(root.iterdir(), key=lambda p: p.name, reverse=True):
+                    if entry.is_dir() and not entry.name.startswith(".tmp_"):
+                        _collect_pack_summary(entry)
+        except OSError:
+            pass
 
-    for entry in sorted(EXPORTS_DIR.iterdir(), key=lambda p: p.name, reverse=True):
-        if not entry.is_dir():
+    try:
+        export_entries = sorted(EXPORTS_DIR.iterdir(), key=lambda p: p.name, reverse=True)
+    except OSError:
+        export_entries = []
+    for entry in export_entries:
+        if not entry.is_dir() or entry.name.startswith(".tmp_"):
             continue
         es_path = entry / "export_summary.json"
         if es_path.is_file():
@@ -359,7 +378,7 @@ def _load_export_summary_records(
     with _SUMMARY_CACHE_LOCK:
         cached = _SUMMARY_CACHE.get(cache_key)
         if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
-            return cached[2], dict(cached[3]), list(cached[4])
+            return [dict(r) for r in cached[2]], dict(cached[3]), list(cached[4])
 
     with open(summary_path, "r", encoding="utf-8") as fh:
         data = json.load(fh)
@@ -367,12 +386,25 @@ def _load_export_summary_records(
     if not isinstance(data, dict) or not isinstance(data.get("file_mapping"), list):
         raise ValueError("该 JSON 文件缺少有效的 file_mapping 列表，不是标准的 export_summary.json。")
 
-    base_dir = summary_path.parent
+    base_dir = summary_path.parent.resolve()
     alt_dir_str = str(data.get("export_dir") or "").strip()
-    alt_dir = Path(alt_dir_str) if alt_dir_str else None
+    alt_dir: Path | None = None
+    if alt_dir_str:
+        try:
+            cand_alt = Path(alt_dir_str).resolve()
+            if cand_alt.is_dir() and cand_alt != base_dir and (cand_alt / "train_wavs").is_dir():
+                alt_dir = cand_alt
+        except Exception:
+            alt_dir = None
 
-    cfg = data.get("config") or {}
-    already_aligned = bool(cfg.get("enable_loudness_norm", True))
+    cfg = data.get("config")
+    if isinstance(cfg, dict) and "enable_loudness_norm" in cfg:
+        already_aligned = bool(cfg["enable_loudness_norm"])
+    else:
+        already_aligned = any(
+            isinstance(e, dict) and (e.get("lufs_before") is not None or "gain_applied_db" in e)
+            for e in data["file_mapping"][:10]
+        )
 
     records: list[dict[str, Any]] = []
     warnings: list[str] = []
@@ -384,20 +416,30 @@ def _load_export_summary_records(
         dur = _safe_float(entry.get("duration_sec"))
         if dur is None or dur <= 0.0:
             continue
-        exp_rel = str(entry.get("exported_path") or "").strip()
+        exp_rel_raw = str(entry.get("exported_path") or "").strip()
+        exp_rel = exp_rel_raw.replace("\\", "/")
         if not exp_rel:
             continue
-        # Resolve safely relative to summary directory first (works even if folder moved)
-        wav_path = (base_dir / exp_rel).resolve()
-        if not wav_path.is_file() and alt_dir is not None:
-            cand = (alt_dir / exp_rel).resolve()
-            if cand.is_file():
-                wav_path = cand
-        if not wav_path.is_file():
+        rel_p_obj = Path(exp_rel)
+        if rel_p_obj.is_absolute() or ".." in rel_p_obj.parts or exp_rel.startswith("/"):
             missing_count += 1
             if missing_count <= 5:
-                warnings.append(f"导出包中缺失音频文件，已跳过: {exp_rel}")
+                warnings.append(f"导出包路径越界，已拒绝加载: {exp_rel_raw}")
             continue
+        # Resolve safely relative to summary directory first (must stay inside base_dir/alt_dir and be .wav)
+        wav_path = (base_dir / exp_rel).resolve()
+        if not wav_path.is_relative_to(base_dir) or wav_path.suffix.lower() != ".wav" or not wav_path.is_file():
+            wav_path_alt: Path | None = None
+            if alt_dir is not None:
+                cand = (alt_dir / exp_rel).resolve()
+                if cand.is_relative_to(alt_dir) and cand.suffix.lower() == ".wav" and cand.is_file():
+                    wav_path_alt = cand
+            if wav_path_alt is None:
+                missing_count += 1
+                if missing_count <= 5:
+                    warnings.append(f"导出包中缺失音频文件或路径非法，已跳过: {exp_rel_raw}")
+                continue
+            wav_path = wav_path_alt
 
         song_group = str(entry.get("song_group") or "default").strip() or "default"
         hf = _safe_float(entry.get("hf_cutoff_hz"))
@@ -437,9 +479,11 @@ def _load_export_summary_records(
     }
 
     with _SUMMARY_CACHE_LOCK:
+        if len(_SUMMARY_CACHE) >= 32:
+            _SUMMARY_CACHE.clear()
         _SUMMARY_CACHE[cache_key] = (st.st_mtime_ns, st.st_size, records, source_meta, warnings)
 
-    return records, dict(source_meta), list(warnings)
+    return [dict(r) for r in records], dict(source_meta), list(warnings)
 
 
 def _load_task_pool_records(
@@ -451,9 +495,12 @@ def _load_task_pool_records(
     manifest = load_manifest(task_id)
     source_dir = manifest["source_dir"]
 
-    selected_labels = [lbl for lbl in (labels or list(ALLOWED_PACKER_LABELS)) if lbl in ALLOWED_PACKER_LABELS]
-    if not selected_labels:
-        selected_labels = ["A_主力"]
+    if labels is None:
+        selected_labels = list(ALLOWED_PACKER_LABELS)
+    else:
+        selected_labels = [lbl for lbl in labels if lbl in ALLOWED_PACKER_LABELS]
+        if not selected_labels:
+            raise ValueError("请至少选择一个已审切片标签（如 A_主力 / B_备选 / C_干净高音）。")
     selected_set = set(selected_labels)
 
     source_root = Path(source_dir).expanduser().resolve()
@@ -567,9 +614,10 @@ def normalize_packer_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     if sampling_mode == "full":
         unlimited_duration = True
 
-    target_minutes = max(0.5, float(_safe_float(sampling_raw.get("target_minutes")) or 50.0))
+    tm_raw = _safe_float(sampling_raw.get("target_minutes"))
+    target_minutes = max(0.5, min(600.0, 50.0 if tm_raw is None else float(tm_raw)))
     try:
-        seed = int(sampling_raw.get("seed", 42))
+        seed = max(0, min(999_999_999, int(sampling_raw.get("seed", 42))))
     except (TypeError, ValueError):
         seed = 42
 
@@ -1404,11 +1452,8 @@ def _allocate_zone_budgets(
         else:
             caps[z] = avail_z
 
-    # Step 1: Allocate low (keep_all takes all available up to target_sec)
-    if zp.get("low_keep_all", True):
-        budgets["low"] = min(caps["low"], target_sec)
-    else:
-        budgets["low"] = min(caps["low"], target_sec)
+    # Step 1: Allocate low
+    budgets["low"] = min(caps["low"], target_sec)
 
     # Step 2: Allocate high up to its cap (and remaining target)
     rem_after_low = max(0.0, target_sec - budgets["low"])
@@ -1456,6 +1501,16 @@ def _allocate_zone_budgets(
             if progress <= 1e-6:
                 break
             spare_zones = next_spare
+
+    # Step 5: Enforce high_max_pct against ACTUAL allocated non-high duration so high ratio never exceeds cap
+    if not zp.get("high_keep_all", False):
+        alpha = float(zp.get("high_max_pct", 20.0)) / 100.0
+        base_other = sum(budgets[z] for z in zones if z != "high")
+        if alpha <= 0.0:
+            budgets["high"] = 0.0
+        elif alpha < 0.999:
+            max_high_actual = base_other * (alpha / max(1e-6, 1.0 - alpha))
+            budgets["high"] = min(budgets["high"], max_high_actual)
 
     return budgets
 
@@ -1721,12 +1776,14 @@ def run_pack_export(
     output_root.mkdir(parents=True, exist_ok=True)
     _register_pack_root(output_root)
 
-    pack_name = out_plan["pack_name"]
-    pack_dir = Path(out_plan["pack_dir"])
-    train_dir = pack_dir / "train_wavs"
-    val_dir = pack_dir / "val_wavs"
-    train_dir.mkdir(parents=True, exist_ok=True)
-    val_dir.mkdir(parents=True, exist_ok=True)
+    base_pack_name = out_plan["pack_name"]
+    staging_id = uuid.uuid4().hex[:8]
+    staging_dir = output_root / f".tmp_{base_pack_name}_{staging_id}"
+    tmp_zip_path = output_root / f".tmp_{base_pack_name}_{staging_id}.zip"
+    train_dir = staging_dir / "train_wavs"
+    val_dir = staging_dir / "val_wavs"
+    train_dir.mkdir(parents=True, exist_ok=False)
+    val_dir.mkdir(parents=True, exist_ok=False)
 
     total_files = len(selected_train) + len(selected_val)
     total_steps = total_files + (total_files if create_zip else 0)
@@ -1742,7 +1799,7 @@ def run_pack_export(
     def _write_clip(item: dict[str, Any], dst_path: Path) -> dict[str, Any]:
         src_path = Path(item["abs_path"])
         if item.get("already_aligned"):
-            shutil.copy2(src_path, dst_path)
+            shutil.copyfile(src_path, dst_path)
             return {
                 "copy_mode": "lossless_copy",
                 "lufs_before": item.get("lufs_before"),
@@ -1761,140 +1818,176 @@ def run_pack_export(
         proc["copy_mode"] = "loudness_norm_23lufs"
         return proc
 
-    for idx, item in enumerate(selected_train, start=1):
-        zone = re.sub(r"[^a-zA-Z0-9_]+", "", str(item.get("f0_zone") or "train")) or "train"
-        out_name = f"{idx:04d}_{zone}.wav"
-        dst_path = train_dir / out_name
-        proc = _write_clip(item, dst_path)
-        if proc.get("log"):
-            processing_logs.append(f"[train/{out_name}] {proc['log']}")
-        train_mapping.append(
-            {
-                "exported_path": f"train_wavs/{out_name}",
-                "source_path": item["abs_path"],
-                "source_rel_path": item["source_rel_path"],
-                "song_group": item["song_group"],
-                "duration_sec": item["duration_sec"],
-                "hf_cutoff_hz": item["hf_cutoff_hz"],
-                "median_f0_hz": item["median_f0_hz"],
-                "f0_zone": zone,
-                "role": item.get("role", "main"),
-                "lufs_before": proc.get("lufs_before"),
-                "gain_applied_db": proc.get("gain_applied_db", 0.0),
-                "copy_mode": proc["copy_mode"],
-            }
-        )
-        done_steps += 1
-        if progress_cb and (done_steps % 5 == 0 or done_steps == total_files):
-            progress_cb(done_steps, max(1, total_steps), f"写入训练集: {out_name}")
+    try:
+        for idx, item in enumerate(selected_train, start=1):
+            zone = re.sub(r"[^a-zA-Z0-9_]+", "", str(item.get("f0_zone") or "train")) or "train"
+            out_name = f"{idx:04d}_{zone}.wav"
+            dst_path = train_dir / out_name
+            proc = _write_clip(item, dst_path)
+            if proc.get("log"):
+                processing_logs.append(f"[train/{out_name}] {proc['log']}")
+            train_mapping.append(
+                {
+                    "exported_path": f"train_wavs/{out_name}",
+                    "source_path": item["abs_path"],
+                    "source_rel_path": item["source_rel_path"],
+                    "song_group": item["song_group"],
+                    "duration_sec": item["duration_sec"],
+                    "hf_cutoff_hz": item["hf_cutoff_hz"],
+                    "median_f0_hz": item["median_f0_hz"],
+                    "f0_zone": zone,
+                    "role": item.get("role", "main"),
+                    "lufs_before": proc.get("lufs_before"),
+                    "gain_applied_db": proc.get("gain_applied_db", 0.0),
+                    "peak_limited": bool(proc.get("peak_limited", False)),
+                    "fallback_used": bool(proc.get("fallback_used", False)),
+                    "copy_mode": proc["copy_mode"],
+                }
+            )
+            done_steps += 1
+            if progress_cb and (done_steps % 5 == 0 or done_steps == total_files):
+                progress_cb(done_steps, max(1, total_steps), f"写入训练集: {out_name}")
 
-    for idx, item in enumerate(selected_val, start=1):
-        cz = re.sub(r"[^a-zA-Z0-9_]+", "", str(item.get("coarse_zone") or "val")) or "val"
-        out_name = f"{idx:02d}_val_{cz}.wav"
-        dst_path = val_dir / out_name
-        proc = _write_clip(item, dst_path)
-        if proc.get("log"):
-            processing_logs.append(f"[val/{out_name}] {proc['log']}")
-        val_mapping.append(
-            {
-                "exported_path": f"val_wavs/{out_name}",
-                "source_path": item["abs_path"],
-                "source_rel_path": item["source_rel_path"],
-                "song_group": item["song_group"],
-                "duration_sec": item["duration_sec"],
-                "hf_cutoff_hz": item["hf_cutoff_hz"],
-                "median_f0_hz": item["median_f0_hz"],
-                "f0_zone": item.get("f0_zone", cz),
-                "coarse_zone": cz,
-                "val_origin": item.get("val_origin", "leftover"),
-                "lufs_before": proc.get("lufs_before"),
-                "copy_mode": proc["copy_mode"],
-            }
-        )
-        done_steps += 1
+        for idx, item in enumerate(selected_val, start=1):
+            cz = re.sub(r"[^a-zA-Z0-9_]+", "", str(item.get("coarse_zone") or "val")) or "val"
+            out_name = f"{idx:02d}_val_{cz}.wav"
+            dst_path = val_dir / out_name
+            proc = _write_clip(item, dst_path)
+            if proc.get("log"):
+                processing_logs.append(f"[val/{out_name}] {proc['log']}")
+            val_mapping.append(
+                {
+                    "exported_path": f"val_wavs/{out_name}",
+                    "source_path": item["abs_path"],
+                    "source_rel_path": item["source_rel_path"],
+                    "song_group": item["song_group"],
+                    "duration_sec": item["duration_sec"],
+                    "hf_cutoff_hz": item["hf_cutoff_hz"],
+                    "median_f0_hz": item["median_f0_hz"],
+                    "f0_zone": item.get("f0_zone", cz),
+                    "coarse_zone": cz,
+                    "val_origin": item.get("val_origin", "leftover"),
+                    "lufs_before": proc.get("lufs_before"),
+                    "gain_applied_db": proc.get("gain_applied_db", 0.0),
+                    "peak_limited": bool(proc.get("peak_limited", False)),
+                    "fallback_used": bool(proc.get("fallback_used", False)),
+                    "copy_mode": proc["copy_mode"],
+                }
+            )
+            done_steps += 1
+            if progress_cb:
+                progress_cb(done_steps, max(1, total_steps), f"写入验证集: {out_name}")
+
+        # Atomically claim unique final pack_name & pack_dir (and reserve zip_path if create_zip)
+        pack_name = base_pack_name
+        suffix_idx = 2
+        while True:
+            cand_dir = output_root / pack_name
+            cand_zip = output_root / f"{pack_name}.zip"
+            if create_zip and cand_zip.exists():
+                pack_name = f"{base_pack_name}_{suffix_idx}"
+                suffix_idx += 1
+                continue
+            try:
+                staging_dir.rename(cand_dir)
+                pack_dir = cand_dir
+                break
+            except OSError:
+                if cand_dir.exists():
+                    pack_name = f"{base_pack_name}_{suffix_idx}"
+                    suffix_idx += 1
+                    continue
+                raise
+        staging_dir = pack_dir
+        final_train_dir = pack_dir / "train_wavs"
+        final_val_dir = pack_dir / "val_wavs"
+        final_zip_path = (output_root / f"{pack_name}.zip") if create_zip else None
+
+        summary: dict[str, Any] = {
+            "pack_name": pack_name,
+            "created_at": now_iso(),
+            "pack_dir": str(pack_dir.resolve()),
+            "train_wavs_dir": str(final_train_dir.resolve()),
+            "val_wavs_dir": str(final_val_dir.resolve()),
+            "zip_path": str(final_zip_path.resolve()) if final_zip_path else None,
+            "lossless_copy": bool(source_meta.get("already_aligned")),
+            "source_meta": source_meta,
+            "config": cfg,
+            "zone_budgets_sec": plan["zone_budgets_sec"],
+            "raw_summary": {
+                "overview": plan["raw_summary"]["overview"],
+                "bandwidth_bins": plan["raw_summary"]["bandwidth"]["bins"],
+                "f0": plan["raw_summary"]["f0"],
+            },
+            "filtered_summary": {
+                "overview": plan["filtered_summary"]["overview"],
+                "bandwidth_bins": plan["filtered_summary"]["bandwidth"]["bins"],
+                "f0": plan["filtered_summary"]["f0"],
+                "recommended_sample_rate": plan["filtered_summary"]["recommended_sample_rate"],
+            },
+            "selected_train_summary": {
+                "overview": plan["selected_train_summary"]["overview"],
+                "bandwidth_bins": plan["selected_train_summary"]["bandwidth"]["bins"],
+                "f0": plan["selected_train_summary"]["f0"],
+                "recommended_sample_rate": plan["selected_train_summary"]["recommended_sample_rate"],
+                "health_checks": plan["selected_train_summary"]["health_checks"],
+            },
+            "val_summary": plan["val_summary"],
+            "processing_logs": processing_logs,
+            "train_file_mapping": train_mapping,
+            "val_file_mapping": val_mapping,
+        }
+
+        summary_path = pack_dir / "pack_summary.json"
+        tmp_summary = pack_dir / f".pack_summary.{staging_id}.tmp"
+        with open(tmp_summary, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False))
+
+        zip_path_str: str | None = None
+        if create_zip and final_zip_path is not None:
+            if progress_cb:
+                progress_cb(done_steps, max(1, total_steps), f"正在压缩打包 {final_zip_path.name} ...")
+            with zipfile.ZipFile(tmp_zip_path, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+                zf.write(tmp_summary, arcname="pack_summary.json", compress_type=zipfile.ZIP_DEFLATED)
+                for idx, m in enumerate(train_mapping, start=1):
+                    rel = m["exported_path"]
+                    zf.write(pack_dir / rel, arcname=rel, compress_type=zipfile.ZIP_STORED)
+                    done_steps += 1
+                    if progress_cb and (idx % 10 == 0 or idx == len(train_mapping)):
+                        progress_cb(done_steps, max(1, total_steps), f"打包 ZIP: {rel}")
+                for m in val_mapping:
+                    rel = m["exported_path"]
+                    zf.write(pack_dir / rel, arcname=rel, compress_type=zipfile.ZIP_STORED)
+                    done_steps += 1
+                    if progress_cb:
+                        progress_cb(done_steps, max(1, total_steps), f"打包 ZIP: {rel}")
+            tmp_zip_path.replace(final_zip_path)
+            zip_path_str = str(final_zip_path.resolve())
+
+        tmp_summary.replace(summary_path)
+
         if progress_cb:
-            progress_cb(done_steps, max(1, total_steps), f"写入验证集: {out_name}")
+            progress_cb(max(1, total_steps), max(1, total_steps), "打包导出完成")
 
-    # Compact summary stats (omit full song_bw list from pack_summary if huge? Keep songs_by_bw concise)
-    summary: dict[str, Any] = {
-        "pack_name": pack_name,
-        "created_at": now_iso(),
-        "pack_dir": str(pack_dir.resolve()),
-        "train_wavs_dir": str(train_dir.resolve()),
-        "val_wavs_dir": str(val_dir.resolve()),
-        "zip_path": None,
-        "lossless_copy": bool(source_meta.get("already_aligned")),
-        "source_meta": source_meta,
-        "config": cfg,
-        "zone_budgets_sec": plan["zone_budgets_sec"],
-        "raw_summary": {
-            "overview": plan["raw_summary"]["overview"],
-            "bandwidth_bins": plan["raw_summary"]["bandwidth"]["bins"],
-            "f0": plan["raw_summary"]["f0"],
-        },
-        "filtered_summary": {
-            "overview": plan["filtered_summary"]["overview"],
-            "bandwidth_bins": plan["filtered_summary"]["bandwidth"]["bins"],
-            "f0": plan["filtered_summary"]["f0"],
-            "recommended_sample_rate": plan["filtered_summary"]["recommended_sample_rate"],
-        },
-        "selected_train_summary": {
-            "overview": plan["selected_train_summary"]["overview"],
-            "bandwidth_bins": plan["selected_train_summary"]["bandwidth"]["bins"],
-            "f0": plan["selected_train_summary"]["f0"],
-            "recommended_sample_rate": plan["selected_train_summary"]["recommended_sample_rate"],
-            "health_checks": plan["selected_train_summary"]["health_checks"],
-        },
-        "val_summary": plan["val_summary"],
-        "processing_logs": processing_logs,
-        "train_file_mapping": train_mapping,
-        "val_file_mapping": val_mapping,
-    }
-
-    summary_path = pack_dir / "pack_summary.json"
-    zip_path_str: str | None = None
-
-    if create_zip:
-        zip_path = output_root / f"{pack_name}.zip"
-        summary["zip_path"] = str(zip_path.resolve())
-        with open(summary_path, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(summary, ensure_ascii=False, indent=2))
-
-        if progress_cb:
-            progress_cb(done_steps, max(1, total_steps), f"正在压缩打包 {zip_path.name} ...")
-
-        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
-            zf.write(summary_path, arcname="pack_summary.json", compress_type=zipfile.ZIP_DEFLATED)
-            for idx, m in enumerate(train_mapping, start=1):
-                rel = m["exported_path"]
-                zf.write(pack_dir / rel, arcname=rel, compress_type=zipfile.ZIP_STORED)
-                done_steps += 1
-                if progress_cb and (idx % 10 == 0 or idx == len(train_mapping)):
-                    progress_cb(done_steps, max(1, total_steps), f"打包 ZIP: {rel}")
-            for m in val_mapping:
-                rel = m["exported_path"]
-                zf.write(pack_dir / rel, arcname=rel, compress_type=zipfile.ZIP_STORED)
-                done_steps += 1
-                if progress_cb:
-                    progress_cb(done_steps, max(1, total_steps), f"打包 ZIP: {rel}")
-        zip_path_str = str(zip_path.resolve())
-    else:
-        with open(summary_path, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(summary, ensure_ascii=False, indent=2))
-
-    if progress_cb:
-        progress_cb(max(1, total_steps), max(1, total_steps), "打包导出完成")
-
-    return {
-        "ok": True,
-        "pack_name": pack_name,
-        "pack_dir": str(pack_dir.resolve()),
-        "train_wavs_dir": str(train_dir.resolve()),
-        "val_wavs_dir": str(val_dir.resolve()),
-        "summary_path": str(summary_path.resolve()),
-        "zip_path": zip_path_str,
-        "lossless_copy": summary["lossless_copy"],
-        "selected_train_summary": summary["selected_train_summary"],
-        "val_summary": summary["val_summary"],
-        "processing_logs": processing_logs,
-    }
+        return {
+            "ok": True,
+            "pack_name": pack_name,
+            "pack_dir": str(pack_dir.resolve()),
+            "train_wavs_dir": str(final_train_dir.resolve()),
+            "val_wavs_dir": str(final_val_dir.resolve()),
+            "summary_path": str(summary_path.resolve()),
+            "zip_path": zip_path_str,
+            "lossless_copy": summary["lossless_copy"],
+            "selected_train_summary": summary["selected_train_summary"],
+            "val_summary": summary["val_summary"],
+            "processing_logs": processing_logs,
+        }
+    except Exception:
+        if tmp_zip_path.exists():
+            try:
+                tmp_zip_path.unlink()
+            except OSError:
+                pass
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+        raise

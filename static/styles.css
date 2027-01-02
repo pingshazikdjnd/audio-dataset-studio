@@ -3702,7 +3702,7 @@ body.focus-mode .label-btn {
 }
 
 .pct-preset-btn.active {
-  background: var(--cyan-soft);
+  background: var(--cyan-bg);
   border-color: var(--cyan);
   color: var(--cyan);
   font-weight: 600;

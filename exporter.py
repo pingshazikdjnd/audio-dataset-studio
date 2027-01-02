@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import shutil
+import uuid
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -48,27 +49,37 @@ DEFAULT_EXPORT_CONFIG: dict[str, Any] = {
 }
 
 
+def _finite_float(val: Any, default: float) -> float:
+    if val is None or isinstance(val, bool):
+        return default
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return default
+    return num if math.isfinite(num) else default
+
+
 def normalize_export_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     cfg = dict(DEFAULT_EXPORT_CONFIG)
-    if not raw:
+    if not isinstance(raw, dict) or not raw:
         return cfg
     main_pool = str(raw.get("main_pool") or "A_主力")
     if main_pool not in ("A_主力", "B_备选", "A+B"):
         main_pool = "A_主力"
     cfg["main_pool"] = main_pool
     cfg["enable_max_duration"] = bool(raw.get("enable_max_duration", False))
-    cfg["target_max_minutes"] = max(0.5, float(raw.get("target_max_minutes", 15.0)))
+    cfg["target_max_minutes"] = max(0.5, min(600.0, _finite_float(raw.get("target_max_minutes"), 15.0)))
     cfg["enable_high_cap"] = bool(raw.get("enable_high_cap", False))
-    cfg["high_max_ratio"] = max(0.0, min(0.95, float(raw.get("high_max_ratio", 0.20))))
-    cfg["target_min_minutes"] = max(0.0, float(raw.get("target_min_minutes", 10.0)))
+    cfg["high_max_ratio"] = max(0.0, min(0.95, _finite_float(raw.get("high_max_ratio"), 0.20)))
+    cfg["target_min_minutes"] = max(0.0, min(600.0, _finite_float(raw.get("target_min_minutes"), 10.0)))
     if cfg["enable_max_duration"]:
         cfg["target_min_minutes"] = min(cfg["target_max_minutes"], cfg["target_min_minutes"])
     cfg["balanced_sampling"] = bool(raw.get("balanced_sampling", True))
     cfg["speech_dir"] = str(raw.get("speech_dir") or "").strip().strip('"').strip("'")
-    cfg["speech_max_ratio"] = max(0.0, min(0.95, float(raw.get("speech_max_ratio", 0.25))))
+    cfg["speech_max_ratio"] = max(0.0, min(0.95, _finite_float(raw.get("speech_max_ratio"), 0.25)))
     cfg["enable_loudness_norm"] = bool(raw.get("enable_loudness_norm", True))
-    cfg["target_lufs"] = float(raw.get("target_lufs", -23.0))
-    cfg["peak_ceiling_dbfs"] = min(-0.1, float(raw.get("peak_ceiling_dbfs", -1.0)))
+    cfg["target_lufs"] = max(-40.0, min(-6.0, _finite_float(raw.get("target_lufs"), -23.0)))
+    cfg["peak_ceiling_dbfs"] = max(-12.0, min(-0.1, _finite_float(raw.get("peak_ceiling_dbfs"), -1.0)))
     return cfg
 
 
@@ -383,7 +394,7 @@ def plan_export(manifest: dict[str, Any], raw_config: dict[str, Any] | None) -> 
         hl = it.get("human_label")
         if not hl:
             continue
-        dur = float(it.get("duration_sec") or 0.0)
+        dur = _finite_float(it.get("duration_sec"), 0.0)
         if dur <= 0.0:
             continue
         try:
@@ -524,6 +535,7 @@ def plan_export(manifest: dict[str, Any], raw_config: dict[str, Any] | None) -> 
         "_selected_main": selected_main,
         "_selected_high": selected_high,
         "_selected_speech": selected_speech,
+        "_eff_high_f0_hz": eff_high_f0_hz,
     }
 
 
@@ -547,7 +559,7 @@ def _export_single_wav(
     """
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     if not enable_loudness_norm:
-        shutil.copy2(src_path, dst_path)
+        shutil.copyfile(src_path, dst_path)
         return {
             "processed": False,
             "lufs_before": None,
@@ -562,8 +574,13 @@ def _export_single_wav(
     audio, sr = sf.read(str(src_path), dtype="float64", always_2d=False)
     sr = int(sr)
 
+    had_non_finite = not bool(np.all(np.isfinite(audio)))
+    if had_non_finite:
+        audio = np.nan_to_num(audio, nan=0.0, posinf=1.0, neginf=-1.0)
+
     peak_limit = 10.0 ** (peak_ceiling_dbfs / 20.0)
-    fallback_peak_target = 10.0 ** (-3.0 / 20.0)
+    fallback_db = min(peak_ceiling_dbfs, -3.0)
+    fallback_peak_target = 10.0 ** (fallback_db / 20.0)
 
     lufs_before: float | None = None
     gain_db = 0.0
@@ -587,10 +604,12 @@ def _export_single_wav(
             out_audio = out_audio * scale
             gain_db += 20.0 * math.log10(scale)
             peak_limited = True
+        if had_non_finite:
+            log_msg = f"检测到异常 NaN/Inf 采样并已清理: {src_path.name}"
     except Exception as exc:
         fallback_used = True
         peak_raw = float(np.max(np.abs(audio))) if audio.size > 0 else 0.0
-        if peak_raw > 1e-9:
+        if peak_raw > 1e-9 and math.isfinite(peak_raw):
             scale = fallback_peak_target / peak_raw
             out_audio = audio * scale
             gain_db = 20.0 * math.log10(scale)
@@ -598,11 +617,13 @@ def _export_single_wav(
             out_audio = audio
             gain_db = 0.0
         log_msg = (
-            f"短切片或响度测量异常，已安全回退至 -3.0 dBFS 峰值归一化: "
+            f"短切片或响度测量异常，已安全回退至 {fallback_db:.1f} dBFS 峰值归一化: "
             f"{src_path.name} ({exc})"
         )
 
     # Final hard safety clip at ±1.0 just for numerical precision safety
+    if not bool(np.all(np.isfinite(out_audio))):
+        out_audio = np.nan_to_num(out_audio, nan=0.0, posinf=1.0, neginf=-1.0)
     out_audio = np.clip(out_audio, -1.0, 1.0)
     sf.write(str(dst_path), out_audio, sr, subtype=subtype)
 
@@ -629,6 +650,7 @@ def run_export(
     selected_main: list[dict[str, Any]] = plan["_selected_main"]
     selected_high: list[dict[str, Any]] = plan["_selected_high"]
     selected_speech: list[dict[str, Any]] = plan["_selected_speech"]
+    eff_high_f0_hz = float(plan.get("_eff_high_f0_hz") or 370.0)
 
     train_items = selected_main + selected_high + selected_speech
     if not train_items:
@@ -636,79 +658,103 @@ def run_export(
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     task_id = manifest["task_id"]
-    export_dir = EXPORTS_DIR / f"{task_id}_{ts}"
-    train_dir = export_dir / "train_wavs"
-    train_dir.mkdir(parents=True, exist_ok=True)
+    staging_dir = EXPORTS_DIR / f".tmp_{task_id}_{ts}_{uuid.uuid4().hex[:8]}"
+    train_dir = staging_dir / "train_wavs"
+    train_dir.mkdir(parents=True, exist_ok=False)
 
     processing_logs: list[str] = list(plan.get("warnings") or [])
     file_mapping: list[dict[str, Any]] = []
 
-    # Analyze hf_cutoff_hz for exported speech clips so bandwidth stats are complete
-    for sp in selected_speech:
-        if sp.get("hf_cutoff_hz") is None:
-            try:
-                metrics = analyze_wav(Path(sp["abs_path"]), sp["rel_path"])
-                sp["hf_cutoff_hz"] = metrics.get("hf_cutoff_hz")
-            except Exception:
-                pass
+    try:
+        # Analyze hf_cutoff_hz for exported speech clips so bandwidth stats are complete
+        for sp in selected_speech:
+            if sp.get("hf_cutoff_hz") is None:
+                try:
+                    metrics = analyze_wav(Path(sp["abs_path"]), sp["rel_path"])
+                    sp["hf_cutoff_hz"] = metrics.get("hf_cutoff_hz")
+                except Exception:
+                    pass
 
-    total_n = len(train_items)
-    if progress_cb:
-        progress_cb(0, total_n, "开始处理并写入 train_wavs/...")
-
-    # Export train_wavs with flat ASCII-safe sequential filenames for cloud/local training
-    for idx, item in enumerate(train_items, start=1):
-        role = item.get("role", "main")
-        out_name = f"{idx:04d}_{role}.wav"
-        dst_path = train_dir / out_name
-        src_path = Path(item["abs_path"])
-        proc = _export_single_wav(
-            src_path=src_path,
-            dst_path=dst_path,
-            enable_loudness_norm=bool(cfg["enable_loudness_norm"]),
-            target_lufs=float(cfg["target_lufs"]),
-            peak_ceiling_dbfs=float(cfg["peak_ceiling_dbfs"]),
-        )
-        if proc["log"]:
-            processing_logs.append(f"[{out_name}] {proc['log']}")
-        file_mapping.append(
-            {
-                "exported_path": f"train_wavs/{out_name}",
-                "role": role,
-                "source_rel_path": item.get("rel_path"),
-                "song_group": item.get("song_group"),
-                "duration_sec": item.get("duration_sec"),
-                "hf_cutoff_hz": item.get("hf_cutoff_hz"),
-                "median_f0_hz": item.get("median_f0_hz"),
-                "lufs_before": proc["lufs_before"],
-                "gain_applied_db": proc["gain_applied_db"],
-                "peak_limited": proc["peak_limited"],
-                "fallback_used": proc["fallback_used"],
-            }
-        )
+        total_n = len(train_items)
         if progress_cb:
-            progress_cb(idx, total_n, out_name)
+            progress_cb(0, total_n, "开始处理并写入 train_wavs/...")
 
-    # Recompute bandwidth & recommendation including any newly analyzed speech clips
-    bw_dist, rec_sr = _compute_bandwidth_and_recommendation(train_items)
+        # Export train_wavs with flat ASCII-safe sequential filenames for cloud/local training
+        for idx, item in enumerate(train_items, start=1):
+            role = item.get("role", "main")
+            out_name = f"{idx:04d}_{role}.wav"
+            dst_path = train_dir / out_name
+            src_path = Path(item["abs_path"])
+            proc = _export_single_wav(
+                src_path=src_path,
+                dst_path=dst_path,
+                enable_loudness_norm=bool(cfg["enable_loudness_norm"]),
+                target_lufs=float(cfg["target_lufs"]),
+                peak_ceiling_dbfs=float(cfg["peak_ceiling_dbfs"]),
+            )
+            if proc["log"]:
+                processing_logs.append(f"[{out_name}] {proc['log']}")
+            file_mapping.append(
+                {
+                    "exported_path": f"train_wavs/{out_name}",
+                    "role": role,
+                    "source_rel_path": item.get("rel_path"),
+                    "song_group": item.get("song_group"),
+                    "duration_sec": item.get("duration_sec"),
+                    "hf_cutoff_hz": item.get("hf_cutoff_hz"),
+                    "median_f0_hz": item.get("median_f0_hz"),
+                    "lufs_before": proc["lufs_before"],
+                    "gain_applied_db": proc["gain_applied_db"],
+                    "peak_limited": proc["peak_limited"],
+                    "fallback_used": proc["fallback_used"],
+                }
+            )
+            if progress_cb:
+                progress_cb(idx, total_n, out_name)
 
-    summary: dict[str, Any] = {
-        "task_id": task_id,
-        "task_name": manifest.get("name", task_id),
-        "exported_at": now_iso(),
-        "export_dir": str(export_dir),
-        "train_wavs_dir": str(train_dir),
-        "config": cfg,
-        "train_summary": plan["train_summary"],
-        "health_checks": plan["health_checks"],
-        "bandwidth_distribution": bw_dist,
-        "recommended_sample_rate": rec_sr,
-        "processing_logs": processing_logs,
-        "file_mapping": file_mapping,
-    }
+        # Recompute bandwidth, recommendation & health checks including any newly analyzed speech clips
+        bw_dist, rec_sr = _compute_bandwidth_and_recommendation(train_items)
+        d_total = sum(float(x.get("duration_sec") or 0.0) for x in train_items)
+        health_checks = _compute_health_checks(train_items, d_total, eff_high_f0_hz, cfg)
 
-    summary_path = export_dir / "export_summary.json"
-    with open(summary_path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(summary, ensure_ascii=False, indent=2))
+        # Claim unique target directory name atomically
+        base_dir_name = f"{task_id}_{ts}"
+        export_dir = EXPORTS_DIR / base_dir_name
+        suffix = 2
+        while True:
+            try:
+                staging_dir.rename(export_dir)
+                break
+            except OSError:
+                if export_dir.exists():
+                    export_dir = EXPORTS_DIR / f"{base_dir_name}_{suffix}"
+                    suffix += 1
+                    continue
+                raise
 
-    return summary
+        final_train_dir = export_dir / "train_wavs"
+        summary: dict[str, Any] = {
+            "task_id": task_id,
+            "task_name": manifest.get("name", task_id),
+            "exported_at": now_iso(),
+            "export_dir": str(export_dir),
+            "train_wavs_dir": str(final_train_dir),
+            "config": cfg,
+            "train_summary": plan["train_summary"],
+            "health_checks": health_checks,
+            "bandwidth_distribution": bw_dist,
+            "recommended_sample_rate": rec_sr,
+            "processing_logs": processing_logs,
+            "file_mapping": file_mapping,
+        }
+
+        summary_path = export_dir / "export_summary.json"
+        tmp_summary = export_dir / f".export_summary.{uuid.uuid4().hex[:8]}.tmp"
+        with open(tmp_summary, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False))
+        tmp_summary.replace(summary_path)
+        return summary
+    except Exception:
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+        raise

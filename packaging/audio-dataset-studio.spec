@@ -12,6 +12,7 @@ datas = [
     (str(REPO_ROOT / "static"), "static"),
     (str(REPO_ROOT / "scorers"), "scorers"),
     (str(REPO_ROOT / "pyproject.toml"), "."),
+    (str(REPO_ROOT / "LICENSE"), "."),
 ]
 binaries = []
 hiddenimports = [
@@ -27,6 +28,9 @@ hiddenimports = [
     "uvicorn.protocols.websockets.auto",
     "uvicorn.lifespan",
     "uvicorn.lifespan.on",
+    "uvicorn.lifespan.off",
+    "tkinter",
+    "tkinter.filedialog",
     "app",
     "storage",
     "audio_analyzer",
@@ -35,6 +39,7 @@ hiddenimports = [
     "exporter",
     "external_scorer",
     "path_picker",
+    "scorers.example_scorer",
     "scipy._lib.messagestream",
 ]
 

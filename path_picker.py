@@ -61,6 +61,7 @@ def pick_path_via_osascript(cfg: dict[str, Any]) -> str:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        timeout=300,
         check=False,
     )
     if res.returncode != 0:
@@ -135,4 +136,7 @@ def run_pick_path_cli(payload_json: str) -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) < 2 or not sys.argv[1].strip():
+        print(json.dumps({"path": "", "error": "missing payload argument"}, ensure_ascii=False))
+        raise SystemExit(2)
     raise SystemExit(run_pick_path_cli(sys.argv[1]))
