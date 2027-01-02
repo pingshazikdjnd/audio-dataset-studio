@@ -103,6 +103,13 @@
 
     // FIFO serialized write chain for rapid-fire 1/2/3/4 labeling & undo
     labelOpChain: Promise.resolve(),
+    labelPendingOps: 0,
+    taskLoadSeq: 0,
+    queueLoadSeq: 0,
+    stemLoadSeq: 0,
+    exportPreviewSeq: 0,
+    aiBatchPreviewSeq: 0,
+    aiClipBusy: false,
 
     // Gemini AI & Stem Inspector state
     aiConfig: null,
@@ -178,7 +185,8 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   let _confirmResolver = null;
@@ -641,8 +649,8 @@
             clipRmsP: "#e11d48",
             clipRmsU: "rgba(225, 29, 72, 0.78)",
             clipCap: "#e11d48",
-            hoverLine: "rgba(255, 255, 255, 0.45)",
-            playhead: "#f8fafc",
+            hoverLine: "rgba(24, 24, 27, 0.35)",
+            playhead: "#18181b",
             playheadGlow: "rgba(2, 132, 199, 0.75)",
             playheadCap: "#0284c7",
           }
@@ -943,19 +951,24 @@
       }
       state.audioBlobCache.delete(cacheKey);
     } else if (state.audioBlobCache.size >= 32) {
-      const oldestKey = state.audioBlobCache.keys().next().value;
-      const oldestUrl = state.audioBlobCache.get(oldestKey);
-      state.audioBlobCache.delete(oldestKey);
-      if (oldestUrl && clipAudio.src !== oldestUrl) {
+      for (const [k, url] of state.audioBlobCache.entries()) {
+        if (clipAudio.src === url) continue;
+        state.audioBlobCache.delete(k);
         try {
-          URL.revokeObjectURL(oldestUrl);
+          URL.revokeObjectURL(url);
         } catch (_) {}
+        break;
       }
     }
     state.audioBlobCache.set(cacheKey, blobUrl);
   }
 
   function clearAudioBlobCache() {
+    try {
+      clipAudio.pause();
+      clipAudio.removeAttribute("src");
+      clipAudio.load();
+    } catch (_) {}
     for (const url of state.audioBlobCache.values()) {
       try {
         URL.revokeObjectURL(url);
@@ -1145,6 +1158,7 @@
           settled = true;
           clipAudio.removeEventListener("canplay", done);
           clipAudio.removeEventListener("playing", done);
+          controller.signal.removeEventListener("abort", done);
           if (state.waveformDeferTimer) {
             clearTimeout(state.waveformDeferTimer);
             state.waveformDeferTimer = null;
@@ -1153,6 +1167,7 @@
         };
         clipAudio.addEventListener("canplay", done, { once: true });
         clipAudio.addEventListener("playing", done, { once: true });
+        controller.signal.addEventListener("abort", done, { once: true });
         state.waveformDeferTimer = setTimeout(done, deferMs);
       });
       if (controller.signal.aborted) return;
@@ -1506,6 +1521,11 @@
       .join("");
 
     if (!state.tasks.length) {
+      stopAllTaskJobs();
+      stopClipAudio();
+      stopAnchorAudio();
+      cancelWaveformPrefetch();
+      clearAudioBlobCache();
       state.activeTaskId = "";
       state.taskData = null;
       state.stats = null;
@@ -1536,8 +1556,20 @@
     await loadTask(targetId);
   }
 
-  async function loadTask(taskId) {
+  function stopAllTaskJobs() {
     stopScanPolling();
+    stopAiBatchPolling();
+    stopExtScorePolling();
+    stopExportPolling();
+    if (state.exportPreviewTimer) {
+      clearTimeout(state.exportPreviewTimer);
+      state.exportPreviewTimer = null;
+    }
+  }
+
+  async function loadTask(taskId) {
+    const seq = ++state.taskLoadSeq;
+    stopAllTaskJobs();
     stopClipAudio();
     stopAnchorAudio();
     cancelWaveformPrefetch();
@@ -1547,6 +1579,7 @@
     localStorage.setItem("audio_studio_last_task", taskId);
 
     const data = await api(`/api/tasks/${encodeURIComponent(taskId)}`);
+    if (seq !== state.taskLoadSeq || state.activeTaskId !== taskId) return;
     state.taskData = data.task;
     state.stats = data.stats;
     state.anchors = data.task.anchors || [];
@@ -2016,17 +2049,22 @@
 
   function stopScanPolling() {
     if (state.scanPollTimer) {
-      clearInterval(state.scanPollTimer);
+      clearTimeout(state.scanPollTimer);
       state.scanPollTimer = null;
     }
   }
 
   function startScanPolling() {
     stopScanPolling();
-    state.scanPollTimer = setInterval(async () => {
-      if (!state.activeTaskId) return;
+    const taskId = state.activeTaskId;
+    if (!taskId) return;
+    let errCount = 0;
+    const poll = async () => {
+      if (state.activeTaskId !== taskId) return;
       try {
-        const res = await api(`/api/tasks/${encodeURIComponent(state.activeTaskId)}/scan/status`);
+        const res = await api(`/api/tasks/${encodeURIComponent(taskId)}/scan/status`);
+        if (state.activeTaskId !== taskId) return;
+        errCount = 0;
         renderScanStatus(res.scan);
         if (!res.scan.running) {
           stopScanPolling();
@@ -2040,12 +2078,21 @@
             toast("扫描完成，声学特征已持久化到 manifest.json", "good");
             await loadReviewQueue($("revGroupSelect").value, "", false);
           }
+          return;
         }
       } catch (err) {
-        stopScanPolling();
-        toast(`查询扫描状态失败: ${err.message}`, "error");
+        errCount += 1;
+        if (errCount >= 3) {
+          stopScanPolling();
+          toast(`查询扫描状态失败: ${err.message}`, "error");
+          return;
+        }
       }
-    }, 450);
+      if (state.activeTaskId === taskId) {
+        state.scanPollTimer = setTimeout(poll, 450);
+      }
+    };
+    state.scanPollTimer = setTimeout(poll, 450);
   }
 
   async function triggerScan(mode) {
@@ -2100,6 +2147,8 @@
       $("revGroupSelect").value = groupOverride;
     }
 
+    const reqTaskId = state.activeTaskId;
+    const seq = ++state.queueLoadSeq;
     const filterMode = $("revFilterSelect").value;
     const sortMode = $("revSortSelect").value;
     const songGroup = $("revGroupSelect").value;
@@ -2113,8 +2162,9 @@
     });
 
     const res = await api(
-      `/api/tasks/${encodeURIComponent(state.activeTaskId)}/items?${params.toString()}`
+      `/api/tasks/${encodeURIComponent(reqTaskId)}/items?${params.toString()}`
     );
+    if (seq !== state.queueLoadSeq || state.activeTaskId !== reqTaskId) return;
     state.queue = res.items || [];
     $("queueTotalBadge").textContent = `${state.queue.length} 条`;
 
@@ -2210,7 +2260,7 @@
     if (sc !== null && sc !== undefined && Number(sc) >= 35) {
       const n = Math.round(Number(sc));
       const cls = n >= 50 ? "" : "rmp-warn";
-      return `<span class="reverb-mini-pill ${cls}" title="纯 CPU 单声道混响/回音风险分 ${n}/100（动态 ${it.inner_dyn_db ?? '--'}dB · 谷底 ${it.valley_depth_db ?? '--'}dB）">混${n}</span>`;
+      return `<span class="reverb-mini-pill ${cls}" title="纯 CPU 单声道混响/回音风险分 ${n}/100（动态 ${escapeHtml(it.inner_dyn_db ?? '--')}dB · 谷底 ${escapeHtml(it.valley_depth_db ?? '--')}dB）">混${n}</span>`;
     }
     return "";
   }
@@ -2451,6 +2501,8 @@
 
     const reqTaskId = state.activeTaskId;
     const reqRelPath = item.rel_path;
+    const didIncSession = newLabel !== null && prevLabel === null;
+    state.labelPendingOps += 1;
     enqueueLabelOp(async () => {
       try {
         const res = await api(`/api/tasks/${encodeURIComponent(reqTaskId)}/label`, {
@@ -2463,7 +2515,7 @@
           }),
         });
         if (state.activeTaskId !== reqTaskId) return;
-        if (Array.isArray(res.undo_stack)) {
+        if (Array.isArray(res.undo_stack) && state.labelPendingOps <= 1) {
           state.undoStack = res.undo_stack;
         }
         if (res.stats) {
@@ -2471,7 +2523,26 @@
           renderHeaderStats(state.stats);
         }
       } catch (err) {
-        toast(`保存标签失败: ${err.message}`, "error");
+        if (state.activeTaskId === reqTaskId) {
+          const curIdx = state.queue.findIndex((x) => x.rel_path === reqRelPath);
+          if (curIdx >= 0) {
+            state.queue[curIdx].human_label = prevLabel;
+            updateQueueSidebarRow(curIdx);
+            if (state.currentIndex === curIdx) {
+              selectQueueIndex(curIdx, false);
+            }
+          }
+          if (didIncSession && state.sessionReviewedCount > 0) {
+            state.sessionReviewedCount -= 1;
+            updateSessionBadge();
+          }
+          if (state.undoStack.length && state.undoStack[state.undoStack.length - 1].rel_path === reqRelPath) {
+            state.undoStack.pop();
+          }
+        }
+        toast(`保存标签失败（已回滚）: ${err.message}`, "error");
+      } finally {
+        state.labelPendingOps = Math.max(0, state.labelPendingOps - 1);
       }
     });
 
@@ -2679,8 +2750,11 @@
         }
       }
       if (dp.output_tokens !== undefined) {
-        const inTokPart = Number(dp.input_tokens) > 0 ? `输入 ${dp.input_tokens} · ` : "";
-        chips.push(`<span class="badge badge-muted mono" title="Gemini Decisions API 单次前向直接输出概率分布，零生成输出 Token（用于 50K TPM 实时精准计费校准）">${inTokPart}输出 ${dp.output_tokens} tok</span>`);
+        const inTok = Number(dp.input_tokens);
+        const outTok = Number(dp.output_tokens);
+        const inTokPart = Number.isFinite(inTok) && inTok > 0 ? `输入 ${inTok} · ` : "";
+        const outTokTxt = Number.isFinite(outTok) ? String(outTok) : escapeHtml(dp.output_tokens);
+        chips.push(`<span class="badge badge-muted mono" title="Gemini Decisions API 单次前向直接输出概率分布，零生成输出 Token（用于 50K TPM 实时精准计费校准）">${inTokPart}输出 ${outTokTxt} tok</span>`);
       }
       if (chips.length) {
         probBar.innerHTML = chips.join("");
@@ -2694,28 +2768,35 @@
   }
 
   async function adviseCurrentClipWithAi() {
-    if (!state.activeTaskId || state.currentIndex < 0) return;
+    if (!state.activeTaskId || state.currentIndex < 0 || state.aiClipBusy) return;
     if (!state.aiConfig || !state.aiConfig.has_api_key) {
       toast("请先配置 Gemini API Key", "warn");
       openAiConfigModal();
       return;
     }
-    const idx = state.currentIndex;
-    const item = state.queue[idx];
+    const reqTaskId = state.activeTaskId;
+    const item = state.queue[state.currentIndex];
+    if (!item) return;
+    const reqRelPath = item.rel_path;
     const btn = $("btnAiAdviseClip");
     const orig = btn.innerHTML;
+    state.aiClipBusy = true;
     btn.disabled = true;
     btn.innerHTML = `<svg class="ico ico-xs"><use href="#ico-sparkles"/></svg><span>诊断中...</span>`;
     try {
-      const res = await api(`/api/tasks/${encodeURIComponent(state.activeTaskId)}/ai/advise_clip`, {
+      const res = await api(`/api/tasks/${encodeURIComponent(reqTaskId)}/ai/advise_clip`, {
         method: "POST",
-        body: JSON.stringify({ rel_path: item.rel_path }),
+        body: JSON.stringify({ rel_path: reqRelPath }),
       });
+      if (state.activeTaskId !== reqTaskId) return;
       if (res.item) {
-        state.queue[idx] = res.item;
-        updateQueueSidebarRow(idx);
-        if (state.currentIndex === idx) {
-          renderClipAiBox(res.item);
+        const targetIdx = state.queue.findIndex((x) => x.rel_path === reqRelPath);
+        if (targetIdx >= 0) {
+          state.queue[targetIdx] = res.item;
+          updateQueueSidebarRow(targetIdx);
+          if (state.currentIndex === targetIdx) {
+            renderClipAiBox(res.item);
+          }
         }
       }
       if (res.stats) {
@@ -2726,6 +2807,7 @@
     } catch (err) {
       toast(err.message, "error", 4500);
     } finally {
+      state.aiClipBusy = false;
       btn.disabled = false;
       btn.innerHTML = orig;
       btn.blur();
@@ -3161,7 +3243,7 @@
 
   function stopExtScorePolling() {
     if (state.extScorePollTimer) {
-      clearInterval(state.extScorePollTimer);
+      clearTimeout(state.extScorePollTimer);
       state.extScorePollTimer = null;
     }
   }
@@ -3201,13 +3283,15 @@
 
   function startExtScorePolling() {
     stopExtScorePolling();
-    state.extScorePollTimer = setInterval(async () => {
-      if (!state.activeTaskId) {
-        stopExtScorePolling();
-        return;
-      }
+    const taskId = state.activeTaskId;
+    if (!taskId) return;
+    let errCount = 0;
+    const poll = async () => {
+      if (state.activeTaskId !== taskId) return;
       try {
-        const res = await api(`/api/tasks/${encodeURIComponent(state.activeTaskId)}/external_score/status`);
+        const res = await api(`/api/tasks/${encodeURIComponent(taskId)}/external_score/status`);
+        if (state.activeTaskId !== taskId) return;
+        errCount = 0;
         renderExtScoreStatus(res.job);
         if (res.stats) {
           state.stats = res.stats;
@@ -3221,11 +3305,21 @@
             toast("外部声学模型批量打分完成", "good", 3500);
             await loadReviewQueue($("revGroupSelect").value, "", false);
           }
+          return;
         }
-      } catch (_) {
-        stopExtScorePolling();
+      } catch (err) {
+        errCount += 1;
+        if (errCount >= 3) {
+          stopExtScorePolling();
+          toast(`外部打分状态轮询中断: ${err.message}`, "error", 4500);
+          return;
+        }
       }
-    }, 800);
+      if (state.activeTaskId === taskId) {
+        state.extScorePollTimer = setTimeout(poll, 800);
+      }
+    };
+    state.extScorePollTimer = setTimeout(poll, 800);
   }
 
   async function openSettingsModal(tabName = "ai") {
@@ -3326,7 +3420,7 @@
 
   function stopAiBatchPolling() {
     if (state.aiPollTimer) {
-      clearInterval(state.aiPollTimer);
+      clearTimeout(state.aiPollTimer);
       state.aiPollTimer = null;
     }
   }
@@ -3364,10 +3458,15 @@
 
   function startAiBatchPolling() {
     stopAiBatchPolling();
-    state.aiPollTimer = setInterval(async () => {
-      if (!state.activeTaskId) return;
+    const taskId = state.activeTaskId;
+    if (!taskId) return;
+    let errCount = 0;
+    const poll = async () => {
+      if (state.activeTaskId !== taskId) return;
       try {
-        const res = await api(`/api/tasks/${encodeURIComponent(state.activeTaskId)}/ai/batch/status`);
+        const res = await api(`/api/tasks/${encodeURIComponent(taskId)}/ai/batch/status`);
+        if (state.activeTaskId !== taskId) return;
+        errCount = 0;
         renderAiBatchStatus(res.ai_batch);
         if (res.stats) {
           state.stats = res.stats;
@@ -3377,11 +3476,21 @@
           stopAiBatchPolling();
           await loadReviewQueue($("revGroupSelect").value, state.queue[state.currentIndex]?.rel_path || "", false);
           toast("Gemini 批量切片预审完成", "good");
+          return;
         }
       } catch (err) {
-        stopAiBatchPolling();
+        errCount += 1;
+        if (errCount >= 3) {
+          stopAiBatchPolling();
+          toast(`批量 AI 状态轮询中断: ${err.message}`, "error", 4500);
+          return;
+        }
       }
-    }, 900);
+      if (state.activeTaskId === taskId) {
+        state.aiPollTimer = setTimeout(poll, 900);
+      }
+    };
+    state.aiPollTimer = setTimeout(poll, 900);
   }
 
   // ==================== Tab 4: Separated Vocal Stem Inspector ====================
@@ -3418,11 +3527,13 @@
 
   async function loadStemSession(sessionId) {
     if (!sessionId) return;
+    const seq = ++state.stemLoadSeq;
     stopStemPolling();
     state.activeStemSessionId = sessionId;
     localStorage.setItem("audio_studio_last_stem_session", sessionId);
     try {
       const res = await api(`/api/stems/sessions/${encodeURIComponent(sessionId)}`);
+      if (seq !== state.stemLoadSeq || state.activeStemSessionId !== sessionId) return;
       state.stemItems = res.items || [];
       state.stemStats = res.stats || {};
       state.stemLastUpdatedAt = res.session?.updated_at || "";
@@ -3435,7 +3546,9 @@
         startStemPolling();
       }
     } catch (err) {
-      toast(`加载干音批次失败: ${err.message}`, "error");
+      if (seq === state.stemLoadSeq) {
+        toast(`加载干音批次失败: ${err.message}`, "error");
+      }
     }
   }
 
@@ -3525,9 +3638,9 @@
 
         let verdictHtml = `<span class="badge badge-muted">未 AI 检</span>`;
         if (av.recommendation) {
-          const rv = revBadge[av.reverb_level] || [av.reverb_level, "badge-muted"];
-          const hv = harmBadge[av.harmony_level] || [av.harmony_level, "badge-muted"];
-          const bv = bgmBadge[av.bgm_bleed] || [av.bgm_bleed, "badge-muted"];
+          const rv = revBadge[av.reverb_level] || [escapeHtml(av.reverb_level), "badge-muted"];
+          const hv = harmBadge[av.harmony_level] || [escapeHtml(av.harmony_level), "badge-muted"];
+          const bv = bgmBadge[av.bgm_bleed] || [escapeHtml(av.bgm_bleed), "badge-muted"];
           const modeTxt = av.audio_mode === "full_track" ? "整首" : "35s摘要";
           let probMini = "";
           const dp = av.decision_probs;
@@ -3537,7 +3650,7 @@
             probMini = `<div class="stem-prob-mini" title="Decisions 二分类混响校准概率（0%~100%）：达到设置中「混响强拦阈值」（默认 85%）直接判建议剔除"><span>混响概率 ${pPct.toFixed(0)}%</span><span class="prob-meter-track"><span class="prob-meter-fill ${pfCls}" style="width:${pPct.toFixed(0)}%"></span></span></div>`;
           }
           verdictHtml = `<div class="stem-badges-col">
-            <span class="badge ${rv[1]}" title="混响评分（0~10，越低越干）：0~2 极干 · 3~4 微弱房混 · 5~6 明显混响 · 7~10 重度回声">${rv[0]}(${av.reverb_score ?? "-"})</span>
+            <span class="badge ${rv[1]}" title="混响评分（0~10，越低越干）：0~2 极干 · 3~4 微弱房混 · 5~6 明显混响 · 7~10 重度回声">${rv[0]}(${escapeHtml(av.reverb_score ?? "-")})</span>
             <span class="badge ${hv[1]}">${hv[0]}</span>
             <span class="badge ${bv[1]}">${bv[0]}</span>
             <span class="badge badge-muted">${modeTxt}</span>
@@ -3608,18 +3721,23 @@
 
   function stopStemPolling() {
     if (state.stemPollTimer) {
-      clearInterval(state.stemPollTimer);
+      clearTimeout(state.stemPollTimer);
       state.stemPollTimer = null;
     }
   }
 
   function startStemPolling() {
     stopStemPolling();
-    state.stemPollTimer = setInterval(async () => {
-      if (!state.activeStemSessionId) return;
+    const sessionId = state.activeStemSessionId;
+    if (!sessionId) return;
+    let errCount = 0;
+    const poll = async () => {
+      if (state.activeStemSessionId !== sessionId) return;
       try {
         const qs = state.stemLastUpdatedAt ? `?since_updated_at=${encodeURIComponent(state.stemLastUpdatedAt)}` : "";
-        const res = await api(`/api/stems/sessions/${encodeURIComponent(state.activeStemSessionId)}/status${qs}`);
+        const res = await api(`/api/stems/sessions/${encodeURIComponent(sessionId)}/status${qs}`);
+        if (state.activeStemSessionId !== sessionId) return;
+        errCount = 0;
         renderStemWorkStatus(res.work);
         if (res.changed && Array.isArray(res.items)) {
           state.stemLastUpdatedAt = res.updated_at || "";
@@ -3630,16 +3748,25 @@
         }
         if (!res.work.running) {
           stopStemPolling();
-          // Ensure final state is synced even if finished between polls
           if (!res.changed) {
-            await loadStemSession(state.activeStemSessionId);
+            await loadStemSession(sessionId);
           }
           toast(res.work.last_error ? `任务结束（含报错: ${res.work.last_error}）` : "干音批量检测完成", res.work.last_error ? "warn" : "good");
+          return;
         }
-      } catch (_) {
-        stopStemPolling();
+      } catch (err) {
+        errCount += 1;
+        if (errCount >= 3) {
+          stopStemPolling();
+          toast(`干音检测状态轮询中断: ${err.message}`, "error", 4500);
+          return;
+        }
       }
-    }, 750);
+      if (state.activeStemSessionId === sessionId) {
+        state.stemPollTimer = setTimeout(poll, 750);
+      }
+    };
+    state.stemPollTimer = setTimeout(poll, 750);
   }
 
   // ==================== Export Module ====================
@@ -3691,15 +3818,19 @@
 
   async function refreshExportPreview() {
     if (!state.activeTaskId) return;
+    const reqTaskId = state.activeTaskId;
+    const seq = ++state.exportPreviewSeq;
     $("expPreviewStatus").textContent = "计算中...";
     try {
-      const res = await api(`/api/tasks/${encodeURIComponent(state.activeTaskId)}/export/preview`, {
+      const res = await api(`/api/tasks/${encodeURIComponent(reqTaskId)}/export/preview`, {
         method: "POST",
         body: JSON.stringify({ config: readExportConfig() }),
       });
+      if (seq !== state.exportPreviewSeq || state.activeTaskId !== reqTaskId) return;
       renderExportPreview(res);
       $("expPreviewStatus").textContent = "预览已同步";
     } catch (err) {
+      if (seq !== state.exportPreviewSeq || state.activeTaskId !== reqTaskId) return;
       $("expPreviewStatus").textContent = "预览失败";
       toast(`预览失败: ${err.message}`, "error");
     }
@@ -3832,7 +3963,7 @@
 
   function stopExportPolling() {
     if (state.exportPollTimer) {
-      clearInterval(state.exportPollTimer);
+      clearTimeout(state.exportPollTimer);
       state.exportPollTimer = null;
     }
   }
@@ -3877,16 +4008,33 @@
     btn.disabled = true;
     btn.textContent = "导出处理中...";
     stopExportPolling();
+    const taskId = state.activeTaskId;
     try {
-      const startRes = await api(`/api/tasks/${encodeURIComponent(state.activeTaskId)}/export/start`, {
+      const startRes = await api(`/api/tasks/${encodeURIComponent(taskId)}/export/start`, {
         method: "POST",
         body: JSON.stringify({ config: readExportConfig() }),
       });
+      if (state.activeTaskId !== taskId) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+        return;
+      }
       renderExportProgress(startRes.export);
-      const taskId = state.activeTaskId;
-      state.exportPollTimer = setInterval(async () => {
+      let errCount = 0;
+      const poll = async () => {
+        if (state.activeTaskId !== taskId) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+          return;
+        }
         try {
           const stRes = await api(`/api/tasks/${encodeURIComponent(taskId)}/export/status`);
+          if (state.activeTaskId !== taskId) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+            return;
+          }
+          errCount = 0;
           const exp = stRes.export;
           renderExportProgress(exp);
           if (!exp.running) {
@@ -3900,14 +4048,23 @@
               toast("数据集组装导出完成！", "good", 4500);
               await refreshExportHistory();
             }
+            return;
           }
         } catch (err) {
-          stopExportPolling();
-          btn.disabled = false;
-          btn.innerHTML = origHtml;
-          toast(`查询导出状态失败: ${err.message}`, "error", 4500);
+          errCount += 1;
+          if (errCount >= 3) {
+            stopExportPolling();
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+            toast(`查询导出状态失败: ${err.message}`, "error", 4500);
+            return;
+          }
         }
-      }, 300);
+        if (state.activeTaskId === taskId) {
+          state.exportPollTimer = setTimeout(poll, 300);
+        }
+      };
+      state.exportPollTimer = setTimeout(poll, 300);
     } catch (err) {
       btn.disabled = false;
       btn.innerHTML = origHtml;
@@ -4004,9 +4161,15 @@
     }
 
     if (tabName === "dashboard" && state.activeTaskId) {
-      const data = await api(`/api/tasks/${encodeURIComponent(state.activeTaskId)}`);
-      state.stats = data.stats;
-      renderDashboard(state.stats);
+      const reqTaskId = state.activeTaskId;
+      try {
+        const data = await api(`/api/tasks/${encodeURIComponent(reqTaskId)}`);
+        if (state.activeTaskId !== reqTaskId) return;
+        state.stats = data.stats;
+        renderDashboard(state.stats);
+      } catch (err) {
+        toast(`刷新看板数据失败: ${err.message}`, "error");
+      }
     } else if (tabName === "export" && state.activeTaskId) {
       await refreshExportPreview();
       await refreshExportHistory();
@@ -5075,13 +5238,16 @@
   async function refreshAiBatchPreview() {
     const box = $("aiBatchPreviewBox");
     if (!box || !state.activeTaskId) return;
+    const reqTaskId = state.activeTaskId;
+    const seq = ++state.aiBatchPreviewSeq;
     const payload = readAiBatchPayload();
     box.textContent = "正在计算当前范围命中的切片数...";
     try {
-      const res = await api(`/api/tasks/${encodeURIComponent(state.activeTaskId)}/ai/batch/preview`, {
+      const res = await api(`/api/tasks/${encodeURIComponent(reqTaskId)}/ai/batch/preview`, {
         method: "POST",
         body: JSON.stringify(payload),
       });
+      if (seq !== state.aiBatchPreviewSeq || state.activeTaskId !== reqTaskId) return;
       if (!res.matched_total) {
         box.innerHTML = `当前筛选下命中 <strong>0</strong> 条符合条件切片（可关闭「跳过已有」或换个池子）。`;
       } else {
@@ -5126,8 +5292,12 @@
   $("btnRevOpenAiBatch").addEventListener("click", openAiBatchModal);
   $("btnDashStopAiBatch").addEventListener("click", async () => {
     if (!state.activeTaskId) return;
-    await api(`/api/tasks/${encodeURIComponent(state.activeTaskId)}/ai/batch/stop`, { method: "POST" }).catch(() => {});
-    toast("已请求停止 Gemini 批量诊断...", "info");
+    try {
+      await api(`/api/tasks/${encodeURIComponent(state.activeTaskId)}/ai/batch/stop`, { method: "POST" });
+      toast("已请求停止 Gemini 批量诊断...", "info");
+    } catch (err) {
+      toast(`请求停止失败: ${err.message}`, "error");
+    }
   });
   $("btnCloseAiBatch").addEventListener("click", () => $("aiBatchModal").classList.add("hidden"));
   $("btnCancelAiBatch").addEventListener("click", () => $("aiBatchModal").classList.add("hidden"));
@@ -5231,6 +5401,12 @@
     if (!ok) return;
     try {
       await api(`/api/stems/sessions/${encodeURIComponent(state.activeStemSessionId)}`, { method: "DELETE" });
+      stopStemPolling();
+      try {
+        stemAudioPlayer.pause();
+        stemAudioPlayer.removeAttribute("src");
+        stemAudioPlayer.load();
+      } catch (_) {}
       state.activeStemSessionId = "";
       localStorage.removeItem("audio_studio_last_stem_session");
       await refreshStemSessions();
@@ -5276,8 +5452,12 @@
   });
   $("btnStemStopAi").addEventListener("click", async () => {
     if (!state.activeStemSessionId) return;
-    await api(`/api/stems/sessions/${encodeURIComponent(state.activeStemSessionId)}/ai/stop`, { method: "POST" }).catch(() => {});
-    toast("已发送停止信号，正在保存已完成部分...", "info");
+    try {
+      await api(`/api/stems/sessions/${encodeURIComponent(state.activeStemSessionId)}/ai/stop`, { method: "POST" });
+      toast("已发送停止信号，正在保存已完成部分...", "info");
+    } catch (err) {
+      toast(`发送停止信号失败: ${err.message}`, "error");
+    }
   });
 
   $("stemFilterTabs").addEventListener("click", (e) => {

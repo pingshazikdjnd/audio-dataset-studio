@@ -313,11 +313,13 @@
     };
 
     const mode = getSelectedSamplingMode();
+    const highRaw = ($("pkHighMaxPct")?.value ?? "").trim();
+    const highPctParsed = highRaw === "" ? 20 : Number(highRaw);
     return {
       source: {
         source_type: pkState.sourceType,
         task_id: taskId,
-        labels: labels.length ? labels : ["A_主力"],
+        labels: labels,
         summary_path: summaryPath,
       },
       filters: {
@@ -341,7 +343,7 @@
           mid_high_max_pct: parseOptNum("pkMidHighMaxPct"),
           mid_max_pct: parseOptNum("pkMidAdaptiveMaxPct"),
           high_keep_all: $("pkHighKeepAll").checked,
-          high_max_pct: Number.isFinite(Number($("pkHighMaxPct").value)) ? Number($("pkHighMaxPct").value) : 20,
+          high_max_pct: Number.isFinite(highPctParsed) ? highPctParsed : 20,
         },
         enable_val_holdout: $("pkEnableVal").checked,
         val_count: Math.max(0, Math.min(30, Math.trunc(Number($("pkValCount").value) || 3))),
@@ -372,7 +374,8 @@
     if (payload.source.source_type === "export_summary" && !payload.source.summary_path) {
       return;
     }
-    if (payload.source.source_type === "task" && !payload.source.task_id) {
+    if (payload.source.source_type === "task" && (!payload.source.task_id || !payload.source.labels.length)) {
+      $("pkPreviewStatus").textContent = payload.source.task_id ? "请先勾选切片标签" : "未选任务";
       return;
     }
 
@@ -439,7 +442,9 @@
       if (zipRow) zipRow.classList.add("hidden");
       return;
     }
-    dirEl.textContent = `${outPlan.pack_dir}\\`;
+    const dirStr = String(outPlan.pack_dir || "");
+    const sep = dirStr.includes("/") && !dirStr.includes("\\") ? "/" : "\\";
+    dirEl.textContent = dirStr.endsWith(sep) ? dirStr : `${dirStr}${sep}`;
     if (outPlan.zip_path) {
       zipRow.classList.remove("hidden");
       zipEl.textContent = outPlan.zip_path;
@@ -856,13 +861,13 @@
             <div class="pk-val-item">
               <div class="pk-val-meta">
                 <span class="mono" style="color:var(--text-muted)">#${i + 1}</span>
-                <span class="badge ${czCls[v.coarse_zone] || "badge-muted"}">${czLabel[v.coarse_zone] || v.coarse_zone}</span>
+                <span class="badge ${czCls[v.coarse_zone] || "badge-muted"}">${escapeHtml(czLabel[v.coarse_zone] || v.coarse_zone)}</span>
                 <strong class="mono">${escapeHtml(v.song_group)}</strong>
                 <span class="mono" style="color:var(--text-muted)">${escapeHtml(v.source_rel_path)}</span>
               </div>
               <div class="pk-val-meta mono">
                 <span>${Number(v.duration_sec).toFixed(2)}s</span>
-                <span>${v.median_f0_hz ? `${Math.round(v.median_f0_hz)} Hz (${v.median_f0_note})` : "--"}</span>
+                <span>${v.median_f0_hz ? `${Math.round(v.median_f0_hz)} Hz (${escapeHtml(v.median_f0_note)})` : "--"}</span>
                 <span>${v.hf_cutoff_hz ? `${Math.round(v.hf_cutoff_hz)} Hz` : "--"}</span>
                 ${origBadge}
               </div>
@@ -1026,7 +1031,7 @@
 
   function stopExportPolling() {
     if (pkState.exportPollTimer) {
-      clearInterval(pkState.exportPollTimer);
+      clearTimeout(pkState.exportPollTimer);
       pkState.exportPollTimer = null;
     }
   }
@@ -1078,6 +1083,10 @@
 
   async function executePackExport() {
     const payload = readPackerPayload();
+    if (payload.source.source_type === "task" && !payload.source.labels.length) {
+      toast("请至少勾选一个已审切片标签", "warn");
+      return;
+    }
     const btn = $("pkBtnExport");
     const origHtml = btn.innerHTML;
     btn.disabled = true;
@@ -1089,9 +1098,11 @@
         body: JSON.stringify(payload),
       });
       renderExportProgress(startRes.export);
-      pkState.exportPollTimer = setInterval(async () => {
+      let errCount = 0;
+      const poll = async () => {
         try {
           const stRes = await api("/api/packer/export/status");
+          errCount = 0;
           const exp = stRes.export;
           renderExportProgress(exp);
           if (!exp.running) {
@@ -1109,14 +1120,21 @@
               );
               await loadSources(false);
             }
+            return;
           }
         } catch (err) {
-          stopExportPolling();
-          btn.disabled = false;
-          btn.innerHTML = origHtml;
-          toast(`查询打包状态失败: ${err.message}`, "error", 4500);
+          errCount += 1;
+          if (errCount >= 3) {
+            stopExportPolling();
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+            toast(`查询打包状态失败: ${err.message}`, "error", 4500);
+            return;
+          }
         }
-      }, 260);
+        pkState.exportPollTimer = setTimeout(poll, 260);
+      };
+      pkState.exportPollTimer = setTimeout(poll, 260);
     } catch (err) {
       btn.disabled = false;
       btn.innerHTML = origHtml;

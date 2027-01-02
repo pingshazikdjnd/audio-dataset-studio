@@ -44,14 +44,14 @@ jobs:
         shell: pwsh
         run: |
           $pkg = Get-Content -Path "package.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-          $ver = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.TrimStart("v") } else { [string]$pkg.version }
+          $ver = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME -replace '^v','' } else { [string]$pkg.version }
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Install Python dependencies
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install -r requirements.txt "pyinstaller>=6.11,<7"
 
       - name: Build PyInstaller onedir bundle
         shell: pwsh
@@ -59,10 +59,34 @@ jobs:
           AUDIO_STUDIO_APP_VERSION: ${{ steps.ver.outputs.version }}
         run: pyinstaller --noconfirm packaging/audio-dataset-studio.spec
 
-      - name: Package portable ZIP and Inno Setup installer
+      - name: Smoke test frozen Windows bundle
         shell: pwsh
         run: |
-          $ver = "${{ steps.ver.outputs.version }}"
+          $exe = "dist/audio-dataset-studio/audio-dataset-studio.exe"
+          if (-not (Test-Path $exe)) { throw "Missing executable: $exe" }
+          $pingOut = '{"task_id":"__ping__","ping":true,"extra_args":"","clips":[]}' | & $exe --run-example-scorer
+          if ($LASTEXITCODE -ne 0 -or $pingOut -notmatch '"ok":\s*true') { throw "Example scorer smoke check failed: $pingOut" }
+          $proc = Start-Process -FilePath $exe -ArgumentList "--no-browser", "--port", "18765" -PassThru -NoNewWindow
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 250
+              try {
+                $r = Invoke-WebRequest -Uri "http://127.0.0.1:18765/api/tasks" -TimeoutSec 2 -UseBasicParsing
+                if ($r.StatusCode -eq 200) { $ok = $true; break }
+              } catch {}
+            }
+            if (-not $ok) { throw "Frozen Windows app did not respond on /api/tasks" }
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
+
+      - name: Package portable ZIP and Inno Setup installer
+        shell: pwsh
+        env:
+          APP_VER: ${{ steps.ver.outputs.version }}
+        run: |
+          $ver = $env:APP_VER
           $bundleDir = "dist/audio-dataset-studio"
           if (-not (Test-Path $bundleDir)) { throw "Missing bundle directory: $bundleDir" }
           New-Item -ItemType Directory -Force -Path "desktop-dist" | Out-Null
@@ -70,8 +94,12 @@ jobs:
           $zipName = "audio-dataset-studio-$ver-windows-x64-portable.zip"
           if (Get-Command 7z -ErrorAction SilentlyContinue) {
             Push-Location dist
-            7z a -tzip -mx=7 "../desktop-dist/$zipName" "audio-dataset-studio"
-            Pop-Location
+            try {
+              7z a -tzip -mx=7 "../desktop-dist/$zipName" "audio-dataset-studio"
+              if ($LASTEXITCODE -ne 0) { throw "7z failed with exit code $LASTEXITCODE" }
+            } finally {
+              Pop-Location
+            }
           } else {
             Compress-Archive -Path $bundleDir -DestinationPath "desktop-dist/$zipName" -Force
           }
@@ -132,21 +160,40 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install -r requirements.txt "pyinstaller>=6.11,<7"
 
       - name: Build PyInstaller app bundle
         env:
           AUDIO_STUDIO_APP_VERSION: ${{ steps.ver.outputs.version }}
         run: pyinstaller --noconfirm packaging/audio-dataset-studio.spec
 
-      - name: Package macOS DMG
+      - name: Smoke test frozen macOS bundle
         run: |
-          ver="${{ steps.ver.outputs.version }}"
-          arch="${{ matrix.arch }}"
+          bin="dist/Audio Dataset Studio.app/Contents/MacOS/audio-dataset-studio"
+          test -x "$bin"
+          echo '{"task_id":"__ping__","ping":true,"extra_args":"","clips":[]}' | "$bin" --run-example-scorer | grep -q '"ok":\s*true\|"ok": true'
+          "$bin" --no-browser --port 18765 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ok=0
+          for _ in $(seq 1 40); do
+            sleep 0.25
+            if curl -fsS http://127.0.0.1:18765/api/tasks >/dev/null 2>&1; then
+              ok=1
+              break
+            fi
+          done
+          test "$ok" -eq 1
+
+      - name: Package macOS DMG
+        env:
+          APP_VER: ${{ steps.ver.outputs.version }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
           chmod +x packaging/macos/build_dmg.sh
           bash packaging/macos/build_dmg.sh \
             "dist/Audio Dataset Studio.app" \
-            "desktop-dist/audio-dataset-studio-${ver}-macos-${arch}.dmg" \
+            "desktop-dist/audio-dataset-studio-${APP_VER}-macos-${TARGET_ARCH}.dmg" \
             "Audio Dataset Studio"
 
       - name: Upload macOS artifacts
@@ -171,6 +218,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@v4
         with:

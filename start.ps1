@@ -43,7 +43,7 @@ function Test-StudioDeps([string]$ExePath) {
     }
 }
 
-if (-not $UseUv -and (Test-Path -LiteralPath $venvPython)) {
+if (-not $UseUv -and (Test-Path -LiteralPath $venvPython) -and (Test-StudioDeps $venvPython)) {
     $pythonExe = $venvPython
     $runtimeDesc = "项目虚拟环境 (.venv)"
 } elseif (-not $UseUv) {
@@ -83,14 +83,19 @@ $pyVer = (& $pythonExe -c "import sys; print(f'{sys.version_info.major}.{sys.ver
 Write-Host "[环境] Python $pyVer [$runtimeDesc] ($pythonExe)" -ForegroundColor Cyan
 
 # 2. Check if port is already serving Audio Dataset Studio or occupied
-$listener = Get-NetTCPConnection -LocalAddress $BindHost -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+$clientHost = if ($BindHost -eq "0.0.0.0") { "127.0.0.1" } elseif ($BindHost -eq "::") { "[::1]" } else { $BindHost }
+$url = "http://${clientHost}:${Port}"
+$probeHost = if ($BindHost -eq "0.0.0.0") { "127.0.0.1" } else { $BindHost }
+$listener = Get-NetTCPConnection -LocalAddress $probeHost -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
 if (-not $listener) {
     $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
 }
 
 if ($listener) {
     try {
-        $resp = Invoke-WebRequest -Uri "$url/api/tasks" -TimeoutSec 2 -UseBasicParsing -ErrorAction Stop
+        $iwrParams = @{ Uri = "$url/api/tasks"; TimeoutSec = 2; UseBasicParsing = $true; ErrorAction = "Stop" }
+        if ((Get-Command Invoke-WebRequest).Parameters.ContainsKey("NoProxy")) { $iwrParams["NoProxy"] = $true }
+        $resp = Invoke-WebRequest @iwrParams
         if ($resp.StatusCode -eq 200) {
             Write-Host "[提示] Audio Dataset Studio 已在 $url 运行，正在为你打开浏览器..." -ForegroundColor Green
             if (-not $NoBrowser) {
@@ -114,7 +119,9 @@ if (-not $NoBrowser) {
         for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Milliseconds 250
             try {
-                $r = Invoke-WebRequest -Uri "$TargetUrl/api/tasks" -TimeoutSec 1 -UseBasicParsing -ErrorAction Stop
+                $iwrParams = @{ Uri = "$TargetUrl/api/tasks"; TimeoutSec = 1; UseBasicParsing = $true; ErrorAction = "Stop" }
+                if ((Get-Command Invoke-WebRequest).Parameters.ContainsKey("NoProxy")) { $iwrParams["NoProxy"] = $true }
+                $r = Invoke-WebRequest @iwrParams
                 if ($r.StatusCode -eq 200) {
                     Start-Process $TargetUrl
                     break
@@ -130,7 +137,9 @@ Write-Host "[启动] 正在启动 Audio Dataset Studio ($url) ..." -ForegroundCo
 Write-Host "[提示] 按 Ctrl + C 可随时安全停止服务。" -ForegroundColor DarkGray
 
 try {
-    & $pythonExe app.py
+    $launcherArgs = @("launcher.py", "--host", $BindHost, "--port", "$Port")
+    if ($NoBrowser) { $launcherArgs += "--no-browser" }
+    & $pythonExe @launcherArgs
 } finally {
     if ($openerJob) {
         Stop-Job -Job $openerJob -ErrorAction SilentlyContinue

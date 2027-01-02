@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import parselmouth
 import soundfile as sf
 from scipy import signal
 
@@ -248,6 +247,8 @@ def estimate_hf_cutoff_hz(
     nyquist = float(sr) / 2.0
     if nyquist <= 4500.0 or mono_ac.size < 64:
         return round(nyquist, 1)
+    if float(np.max(np.abs(mono_ac))) < 1e-8:
+        return 0.0
 
     freqs, psd = _compute_active_psd_welch(mono_ac, sr, active_frame_mask, hop_len)
     psd_db = 10.0 * np.log10(np.maximum(psd, 1e-20))
@@ -258,6 +259,8 @@ def estimate_hf_cutoff_hz(
 
     # 75th percentile of 1~4 kHz log-PSD gives a stable vocal formant reference
     ref_db = float(np.percentile(psd_db[mid_mask], 75))
+    if ref_db <= -180.0:
+        return 0.0
 
     # Build 250 Hz-step band profile from 4 kHz to nyquist using 500 Hz windows
     step_hz = 250.0
@@ -369,8 +372,10 @@ def compute_stereo_tail_metrics(
     n_samples, n_channels = data.shape
 
     if n_channels >= 2 and rms_db.size > 0:
-        l_ch = data[:, 0]
-        r_ch = data[:, 1]
+        l_raw = data[:, 0]
+        r_raw = data[:, 1]
+        l_ch = l_raw - float(np.mean(l_raw, dtype=np.float64))
+        r_ch = r_raw - float(np.mean(r_raw, dtype=np.float64))
         mid = 0.5 * (l_ch + r_ch)
         side = 0.5 * (l_ch - r_ch)
 
@@ -389,18 +394,22 @@ def compute_stereo_tail_metrics(
                 if ed > st:
                     ms = mid[st:ed]
                     ss = side[st:ed]
-                    m_sq_acc += float(np.sum(ms * ms))
-                    s_sq_acc += float(np.sum(ss * ss))
+                    m_sq_acc += float(np.sum(ms * ms, dtype=np.float64))
+                    s_sq_acc += float(np.sum(ss * ss, dtype=np.float64))
                     cnt += ed - st
             if cnt > 0 and m_sq_acc > 0.0:
                 m_rms = math.sqrt(m_sq_acc / cnt)
                 s_rms = math.sqrt(s_sq_acc / cnt)
                 side_mid_db = round(max(-80.0, min(20.0, 20.0 * math.log10(max(s_rms, 1e-12) / max(m_rms, 1e-12)))), 1)
+            elif cnt > 0 and s_sq_acc > 0.0:
+                side_mid_db = 20.0
         else:
-            m_rms = float(np.sqrt(np.mean(mid * mid)))
-            s_rms = float(np.sqrt(np.mean(side * side)))
+            m_rms = float(np.sqrt(np.mean(mid * mid, dtype=np.float64)))
+            s_rms = float(np.sqrt(np.mean(side * side, dtype=np.float64)))
             if m_rms > 1e-9:
                 side_mid_db = round(max(-80.0, min(20.0, 20.0 * math.log10(max(s_rms, 1e-12) / m_rms))), 1)
+            elif s_rms > 1e-9:
+                side_mid_db = 20.0
 
     # Reverb tail decay right after vocal offsets (10ms hops: frames +12..+40 after phrase end)
     # Use total multi-channel power (0.5*(L^2+R^2)) so decorrelated / out-of-phase stereo reverb tails are captured!
@@ -409,12 +418,25 @@ def compute_stereo_tail_metrics(
         hop_sec = float(hop_len) / float(sr) if sr > 0 else 0.01
         win_len = max(1, int(round(0.025 * sr)))
         if n_channels >= 2:
-            # Fast frame power RMS across stereo channels
+            # Chunked frame power RMS across stereo channels (avoids allocating full-song squared copies)
             frame_cnt = 1 + max(0, (n_samples - win_len) // hop_len)
-            pwr_frames = np.lib.stride_tricks.sliding_window_view(
-                np.mean(data[:, :2] * data[:, :2], axis=1), win_len
-            )[::hop_len][:frame_cnt]
-            tail_rms_db = 10.0 * np.log10(np.maximum(np.mean(pwr_frames, axis=1), 1e-24))
+            if frame_cnt > 0:
+                l_dc = float(np.mean(data[:, 0], dtype=np.float64))
+                r_dc = float(np.mean(data[:, 1], dtype=np.float64))
+                tail_pwr = np.empty(frame_cnt, dtype=np.float64)
+                blk_frames = 4096
+                for f0 in range(0, frame_cnt, blk_frames):
+                    f1 = min(frame_cnt, f0 + blk_frames)
+                    s0 = f0 * hop_len
+                    s1 = min(n_samples, (f1 - 1) * hop_len + win_len)
+                    seg_l = data[s0:s1, 0].astype(np.float64) - l_dc
+                    seg_r = data[s0:s1, 1].astype(np.float64) - r_dc
+                    pwr_seg = 0.5 * (seg_l * seg_l + seg_r * seg_r)
+                    views = np.lib.stride_tricks.sliding_window_view(pwr_seg, win_len)[::hop_len][: (f1 - f0)]
+                    tail_pwr[f0:f1] = np.mean(views, axis=1)
+                tail_rms_db = 10.0 * np.log10(np.maximum(tail_pwr, 1e-24))
+            else:
+                tail_rms_db = rms_db
         else:
             tail_rms_db = rms_db
 
@@ -499,7 +521,11 @@ def compute_mono_reverb_metrics(mono_ac: np.ndarray, sr: int) -> dict[str, float
     env_db = 10.0 * np.log10(np.maximum(band_pwr, 1e-20))
 
     p95 = float(np.percentile(env_db, 95))
+    if not math.isfinite(p95) or p95 <= -120.0:
+        return empty
     nz = np.flatnonzero(env_db > max(-60.0, p95 - 40.0))
+    if nz.size == 0:
+        return empty
     if nz.size >= 25:
         s0, s1 = int(nz[0]), int(nz[-1]) + 1
         inner = env_db[s0:s1]
@@ -568,12 +594,14 @@ def compute_mono_reverb_metrics(mono_ac: np.ndarray, sr: int) -> dict[str, float
     if env_lin.size > k_hp + 45:
         ma = np.convolve(env_lin, np.ones(k_hp, dtype=np.float64) / float(k_hp), mode="same")
         hp = env_lin - ma
-        denom = float(np.sum(hp * hp))
+        denom = float(np.dot(hp, hp))
         if denom > 1e-18:
-            ac = np.correlate(hp, hp, mode="full")[hp.size - 1 :] / denom
-            lo = int(round(0.12 / hop_sec))
-            hi = min(ac.size, int(round(0.45 / hop_sec)))
-            echo_peak = float(np.max(ac[lo:hi])) if hi > lo else 0.0
+            lo = max(1, int(round(0.12 / hop_sec)))
+            hi = min(hp.size, int(round(0.45 / hop_sec)))
+            if hi > lo:
+                echo_peak = max(float(np.dot(hp[:-lag], hp[lag:])) / denom for lag in range(lo, hi))
+            else:
+                echo_peak = 0.0
         else:
             echo_peak = 0.0
     else:
@@ -609,6 +637,8 @@ def analyze_wav_reverb_only(wav_path: Path) -> dict[str, Any]:
     sr = int(sr)
     if sr <= 0 or data.shape[0] == 0:
         return {}
+    if not bool(np.all(np.isfinite(data))):
+        raise ValueError("音频包含 NaN/Inf 异常采样值")
     mono = np.mean(data, axis=1, dtype=np.float64)
     mono_ac = mono - float(np.mean(mono))
     rms_db, _win_len, hop_len = _compute_frame_rms_db(mono_ac, sr, 0.025, 0.010)
@@ -636,14 +666,13 @@ def analyze_wav(
     """
     rel_posix = rel_path.replace("\\", "/")
     song_group = infer_song_group(rel_posix)
-    stat = wav_path.stat()
 
     base_record: dict[str, Any] = {
         "rel_path": rel_posix,
         "filename": wav_path.name,
         "song_group": song_group,
-        "mtime": float(stat.st_mtime),
-        "file_size": int(stat.st_size),
+        "mtime": 0.0,
+        "file_size": 0,
         "duration_sec": 0.0,
         "sample_rate": 0,
         "channels": 0,
@@ -662,11 +691,18 @@ def analyze_wav(
     }
 
     try:
+        stat = wav_path.stat()
+        base_record["mtime"] = float(stat.st_mtime)
+        base_record["file_size"] = int(stat.st_size)
+
         data, sr = sf.read(str(wav_path), dtype="float64", always_2d=True)
         sr = int(sr)
         n_samples, n_channels = data.shape
         if sr <= 0 or n_samples == 0:
             base_record["error"] = "空音频文件"
+            return base_record
+        if not bool(np.all(np.isfinite(data))):
+            base_record["error"] = "音频包含 NaN/Inf 异常采样值"
             return base_record
 
         duration_sec = float(n_samples) / float(sr)
@@ -702,13 +738,20 @@ def analyze_wav(
             trail_frames = (rms_db.size - 1) - int(non_sil_idx[-1])
             trail_silence_sec = max(0.0, float(trail_frames) * hop_sec)
 
-        # Praat-Parselmouth F0 extraction (75~1000 Hz for female singing voice)
-        snd = parselmouth.Sound(mono, sampling_frequency=float(sr))
-        pitch = snd.to_pitch(time_step=0.01, pitch_floor=75.0, pitch_ceiling=1000.0)
-        f0_values = np.asarray(pitch.selected_array["frequency"], dtype=np.float64)
-        voiced_mask = (f0_values >= 75.0) & (f0_values <= 1000.0) & np.isfinite(f0_values)
-        voiced_ratio = float(np.mean(voiced_mask)) if f0_values.size > 0 else 0.0
-        median_f0_hz = float(np.median(f0_values[voiced_mask])) if bool(np.any(voiced_mask)) else 0.0
+        # Praat-Parselmouth F0 extraction (75~1000 Hz for female singing voice; skip <40ms to avoid PraatError)
+        if duration_sec >= 0.04:
+            import parselmouth
+
+            snd = parselmouth.Sound(mono_ac, sampling_frequency=float(sr))
+            pitch = snd.to_pitch(time_step=0.01, pitch_floor=75.0, pitch_ceiling=1000.0)
+            f0_values = np.asarray(pitch.selected_array["frequency"], dtype=np.float64)
+            voiced_mask = (f0_values >= 75.0) & (f0_values <= 1000.0) & np.isfinite(f0_values)
+            voiced_ratio = float(np.mean(voiced_mask)) if f0_values.size > 0 else 0.0
+            median_f0_hz = float(np.median(f0_values[voiced_mask])) if bool(np.any(voiced_mask)) else 0.0
+        else:
+            voiced_mask = np.zeros(max(1, rms_db.size), dtype=np.bool_)
+            voiced_ratio = 0.0
+            median_f0_hz = 0.0
 
         # Combine voiced frames + short-time energy activity for active_vocal_ratio
         # Preserves natural airy singing & consonants while catching silence/noise/long breath
@@ -779,12 +822,11 @@ def analyze_stem_cpu(audio_path: Path, rel_path: str) -> dict[str, Any]:
       - Welch HF cutoff on a capped active window (fast even on 6-minute tracks)
     """
     rel_posix = rel_path.replace("\\", "/")
-    stat = audio_path.stat()
     rec: dict[str, Any] = {
         "rel_path": rel_posix,
         "filename": audio_path.name,
-        "mtime": float(stat.st_mtime),
-        "file_size": int(stat.st_size),
+        "mtime": 0.0,
+        "file_size": 0,
         "duration_sec": 0.0,
         "sample_rate": 0,
         "channels": 0,
@@ -799,11 +841,18 @@ def analyze_stem_cpu(audio_path: Path, rel_path: str) -> dict[str, Any]:
         "error": None,
     }
     try:
-        data, sr = sf.read(str(audio_path), dtype="float64", always_2d=True)
+        stat = audio_path.stat()
+        rec["mtime"] = float(stat.st_mtime)
+        rec["file_size"] = int(stat.st_size)
+
+        data, sr = sf.read(str(audio_path), dtype="float32", always_2d=True)
         sr = int(sr)
         n_samples, n_channels = data.shape
         if sr <= 0 or n_samples == 0:
             rec["error"] = "空音频文件"
+            return rec
+        if not bool(np.all(np.isfinite(data))):
+            rec["error"] = "音频包含 NaN/Inf 异常采样值"
             return rec
 
         duration_sec = float(n_samples) / float(sr)
@@ -1221,10 +1270,11 @@ def compute_manifest_stats(manifest: dict[str, Any]) -> dict[str, Any]:
         elif is_approved:
             rescued_approved_sec += dur
 
-        hf = float(it.get("hf_cutoff_hz") or 0.0)
-        bk = bandwidth_bin_key(hf)
-        bw_bins[bk]["count"] += 1
-        bw_bins[bk]["duration_sec"] += dur
+        if not it.get("error"):
+            hf = float(it.get("hf_cutoff_hz") or 0.0)
+            bk = bandwidth_bin_key(hf)
+            bw_bins[bk]["count"] += 1
+            bw_bins[bk]["duration_sec"] += dur
 
         f0 = float(it.get("median_f0_hz") or 0.0)
         if f0 <= 0.0:

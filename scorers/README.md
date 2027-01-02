@@ -7,8 +7,8 @@
 在界面右上角 **「设置 → 外部打分插件」** 中二选一：
 
 1. **CLI 脚本模式（`cli_script`）**
-   - 填写命令，例如：`python scorers/example_scorer.py` 或 `D:\envs\brouhaha\python.exe D:\my_scorers\brouhaha_cli.py`
-   - 主程序分批通过 `stdin` 传入 UTF-8 JSON，从 `stdout` 读取 UTF-8 JSON。
+   - 填写命令，例如：`python scorers/example_scorer.py`（桌面打包版可直接开箱复用内置示例评分器）或 `D:\envs\brouhaha\python.exe D:\my_scorers\brouhaha_cli.py`（第三方模型需指向已安装对应推理依赖的外部 Python）。
+   - 主程序分批通过 `stdin` 传入 UTF-8 JSON，从 `stdout` 读取 UTF-8 JSON（强制 UTF-8 编码，兼容中文路径）。
 2. **本地 HTTP 服务模式（`http_json`）**
    - 适合常驻内存/显存的推理服务（如 `http://127.0.0.1:8123/score`），避免每批次重复加载模型权重。
    - 主程序向该地址发送 `POST` JSON，请求与响应格式与 CLI 模式完全一致。

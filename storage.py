@@ -6,13 +6,16 @@ All file I/O explicitly uses UTF-8 for Windows Chinese path & text safety.
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
+import math
 import os
 import re
 import shutil
 import sys
 import threading
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -23,15 +26,31 @@ def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
-def _is_dir_writable(path: Path) -> bool:
-    try:
-        path.mkdir(parents=True, exist_ok=True)
-        probe = path / f".write_test_{os.getpid()}_{uuid.uuid4().hex}.tmp"
-        probe.write_text("ok", encoding="utf-8")
-        probe.unlink(missing_ok=True)
-        return True
-    except Exception:
-        return False
+def _is_dir_writable(path: Path, retries: int = 3) -> bool:
+    for attempt in range(max(1, retries)):
+        probe: Path | None = None
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+            probe = path / f".write_test_{os.getpid()}_{uuid.uuid4().hex}.tmp"
+            probe.write_text("ok", encoding="utf-8")
+            for _ in range(3):
+                try:
+                    probe.unlink(missing_ok=True)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                probe.unlink(missing_ok=True)
+            return True
+        except Exception:
+            if probe is not None:
+                try:
+                    probe.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            if attempt + 1 < retries:
+                time.sleep(0.05)
+    return False
 
 
 def _resolve_resource_dir() -> Path:
@@ -53,7 +72,11 @@ def _resolve_data_dir() -> Path:
         return (Path.home() / "Library" / "Application Support" / "AudioDatasetStudio").resolve()
     if os.name == "nt":
         exe_dir = Path(sys.executable).resolve().parent
-        if _is_dir_writable(exe_dir):
+        # Prefer exe_dir if it already stores portable data or has an explicit .portable marker
+        if (exe_dir / "projects").is_dir() or (exe_dir / ".portable").is_file():
+            if _is_dir_writable(exe_dir, retries=4):
+                return exe_dir
+        elif not (exe_dir / ".installed").is_file() and _is_dir_writable(exe_dir, retries=3):
             return exe_dir
         local_app = (os.environ.get("LOCALAPPDATA") or "").strip()
         base = Path(local_app) if local_app else (Path.home() / "AppData" / "Local")
@@ -178,7 +201,14 @@ def get_task_lock(task_id: str) -> threading.RLock:
 
 
 def now_iso() -> str:
-    return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    return datetime.now().strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]
+
+
+_WIN_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
 
 
 def sanitize_task_id(raw_id: str, fallback_name: str = "") -> str:
@@ -192,12 +222,16 @@ def sanitize_task_id(raw_id: str, fallback_name: str = "") -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", candidate).strip("_")
     if not cleaned:
         raise ValueError("任务 ID 不能为空，请使用英文字母、数字、下划线或连字符。")
+    if cleaned.upper() in _WIN_RESERVED_NAMES:
+        cleaned = f"t_{cleaned}"
     return cleaned[:64]
 
 
 def validate_task_id(task_id: str) -> str:
     if not task_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", task_id):
         raise ValueError("非法的任务 ID。")
+    if task_id.upper() in _WIN_RESERVED_NAMES:
+        raise ValueError("非法的任务 ID（Windows 系统保留名称）。")
     return task_id
 
 
@@ -218,9 +252,19 @@ def project_state_path(task_id: str) -> Path:
     return task_dir(task_id) / "project.json"
 
 
+def _finite_float(val: Any, default: float) -> float:
+    if val is None or isinstance(val, bool):
+        return default
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return default
+    return num if math.isfinite(num) else default
+
+
 def normalize_thresholds(raw: dict[str, Any] | None) -> dict[str, Any]:
     merged: dict[str, Any] = dict(DEFAULT_THRESHOLDS)
-    if not raw:
+    if not isinstance(raw, dict) or not raw:
         return merged
     float_keys = (
         "min_duration_sec",
@@ -237,25 +281,30 @@ def normalize_thresholds(raw: dict[str, Any] | None) -> dict[str, Any]:
     )
     for key in float_keys:
         if key in raw and raw[key] is not None:
-            merged[key] = float(raw[key])
+            merged[key] = _finite_float(raw[key], float(merged[key]))
     for bkey in ("enable_hf_triage", "enable_reverb_triage", "enable_ext_score_triage"):
         if bkey in raw and raw[bkey] is not None:
             merged[bkey] = bool(raw[bkey])
-    if "max_clip_run_limit" in raw and raw["max_clip_run_limit"] is not None:
-        merged["max_clip_run_limit"] = max(1, int(raw["max_clip_run_limit"]))
+    if "max_clip_run_limit" in raw and raw["max_clip_run_limit"] is not None and not isinstance(raw["max_clip_run_limit"], bool):
+        try:
+            merged["max_clip_run_limit"] = max(1, min(1000, int(raw["max_clip_run_limit"])))
+        except (TypeError, ValueError):
+            pass
     mode = str(raw.get("high_f0_mode") or "").strip()
     if mode in ("auto_semitone", "manual_hz"):
         merged["high_f0_mode"] = mode
     else:
         # Legacy manifest migration: if user customized high_f0_hz away from 370, keep manual; else auto M+4
-        if "high_f0_hz" in raw and abs(float(raw["high_f0_hz"]) - 370.0) > 1e-3:
+        if raw.get("high_f0_hz") is not None and abs(float(merged["high_f0_hz"]) - 370.0) > 1e-3:
             merged["high_f0_mode"] = "manual_hz"
         else:
             merged["high_f0_mode"] = "auto_semitone"
     merged["min_duration_sec"] = max(0.1, min(30.0, float(merged["min_duration_sec"])))
     merged["max_duration_sec"] = max(merged["min_duration_sec"] + 0.5, min(120.0, float(merged["max_duration_sec"])))
+    merged["min_active_vocal_ratio"] = max(0.0, min(1.0, float(merged["min_active_vocal_ratio"])))
     merged["min_hf_cutoff_hz"] = max(0.0, min(24000.0, float(merged["min_hf_cutoff_hz"])))
     merged["max_hf_cutoff_hz"] = max(0.0, min(24000.0, float(merged["max_hf_cutoff_hz"])))
+    merged["max_pc"] = max(0.0, min(20.0, float(merged["max_pc"])))
     merged["high_f0_semitone_offset"] = max(-12.0, min(24.0, float(merged["high_f0_semitone_offset"])))
     merged["high_f0_hz"] = max(80.0, min(1200.0, float(merged["high_f0_hz"])))
     merged["max_reverb_risk_score"] = max(15.0, min(98.0, float(merged["max_reverb_risk_score"])))
@@ -302,6 +351,34 @@ def normalize_undo_stack(raw: Any) -> list[dict[str, Any]]:
     return cleaned
 
 
+def _replace_with_retry(src: Path, dst: Path, retries: int = 4) -> None:
+    for attempt in range(max(1, retries)):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt + 1 >= retries:
+                raise
+            time.sleep(0.03 * (attempt + 1))
+
+
+def _snapshot_manifest(data: dict[str, Any]) -> dict[str, Any]:
+    """Return an isolated snapshot so readers never share mutable dicts with _MANIFEST_CACHE."""
+    snap = dict(data)
+    if isinstance(data.get("thresholds"), dict):
+        snap["thresholds"] = dict(data["thresholds"])
+    if isinstance(data.get("review_cursor"), dict):
+        snap["review_cursor"] = dict(data["review_cursor"])
+    if isinstance(data.get("anchors"), list):
+        snap["anchors"] = list(data["anchors"])
+    items = data.get("items")
+    if isinstance(items, dict):
+        snap["items"] = {k: (dict(v) if isinstance(v, dict) else v) for k, v in items.items()}
+    else:
+        snap["items"] = {}
+    return snap
+
+
 def _atomic_write_json(
     path: Path,
     payload: dict[str, Any],
@@ -312,32 +389,43 @@ def _atomic_write_json(
     Crash-safe atomic write:
     1) Optionally snapshot current file to backup_path (e.g., manifest.bak.json) via
        zero-copy NTFS hardlink + atomic replace (fallback shutil.copy2 on non-hardlink FS)
-    2) Write UTF-8 JSON to `<name>.tmp`, flush & fsync
+    2) Write UTF-8 JSON to unique temp file, flush & fsync
     3) Atomically replace target via os.replace()
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     if backup_path is not None and path.is_file():
-        bak_tmp = backup_path.parent / f"{backup_path.name}.tmp"
+        bak_tmp = backup_path.parent / f".{backup_path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
         try:
-            bak_tmp.unlink(missing_ok=True)
-            os.link(path, bak_tmp)
-        except OSError:
-            shutil.copy2(path, bak_tmp)
-        os.replace(bak_tmp, backup_path)
+            try:
+                os.link(path, bak_tmp)
+            except OSError:
+                shutil.copy2(path, bak_tmp)
+            _replace_with_retry(bak_tmp, backup_path)
+        finally:
+            try:
+                bak_tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
-    tmp_path = path.parent / f"{path.name}.tmp"
+    tmp_path = path.parent / f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
     if compact:
-        text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     else:
-        text = json.dumps(payload, ensure_ascii=False, indent=2)
-    with open(tmp_path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
-        fh.flush()
+        text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+    try:
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        _replace_with_retry(tmp_path, path)
+    finally:
         try:
-            os.fsync(fh.fileno())
+            tmp_path.unlink(missing_ok=True)
         except OSError:
             pass
-    os.replace(tmp_path, path)
 
 
 def load_manifest(task_id: str) -> dict[str, Any]:
@@ -357,46 +445,68 @@ def load_manifest(task_id: str) -> dict[str, Any]:
             with _CACHE_LOCK:
                 cached = _MANIFEST_CACHE.get(task_id)
             if cached is not None and cached[0] == cur_stat.st_mtime_ns and cached[1] == cur_stat.st_size:
-                return cached[2]
+                return _snapshot_manifest(cached[2])
 
         data: dict[str, Any] | None = None
+        primary_corrupt = False
         if path.is_file():
             try:
                 with open(path, "r", encoding="utf-8") as fh:
-                    data = json.load(fh)
+                    loaded = json.load(fh)
+                if isinstance(loaded, dict):
+                    data = loaded
+                else:
+                    primary_corrupt = True
             except Exception:
+                primary_corrupt = True
                 data = None
         if data is None and bak_path.is_file():
-            with open(bak_path, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
+            # Quarantine corrupt primary file before fallback so next save cannot overwrite backup with corrupt JSON
+            if primary_corrupt and path.is_file():
+                try:
+                    corrupt_dst = path.with_name(f"manifest.corrupt.{uuid.uuid4().hex[:8]}.json")
+                    os.replace(path, corrupt_dst)
+                except OSError:
+                    pass
+            try:
+                with open(bak_path, "r", encoding="utf-8") as fh:
+                    loaded_bak = json.load(fh)
+                if isinstance(loaded_bak, dict):
+                    data = loaded_bak
+            except Exception:
+                data = None
             cur_stat = None
         if data is None:
             raise FileNotFoundError(f"任务文件损坏且无可用备份: {task_id}")
 
         raw_thresholds = data.get("thresholds")
         data["_needs_adaptive_retriage"] = not isinstance(raw_thresholds, dict) or "high_f0_mode" not in raw_thresholds
-        data["thresholds"] = normalize_thresholds(raw_thresholds)
-        data.setdefault("anchors", [])
+        data["thresholds"] = normalize_thresholds(raw_thresholds if isinstance(raw_thresholds, dict) else None)
+        if not isinstance(data.get("anchors"), list):
+            data["anchors"] = []
         data["review_cursor"] = normalize_review_cursor(data.get("review_cursor"))
-        data.setdefault("items", {})
+        if not isinstance(data.get("items"), dict):
+            data["items"] = {}
         data.setdefault("external_csv", "")
 
+        snap = _snapshot_manifest(data)
         with _CACHE_LOCK:
             if cur_stat is not None:
-                _MANIFEST_CACHE[task_id] = (cur_stat.st_mtime_ns, cur_stat.st_size, data)
-            if data.get("source_dir"):
-                _TASK_SOURCE_DIR_CACHE[task_id] = str(data["source_dir"])
-        return data
+                _MANIFEST_CACHE[task_id] = (cur_stat.st_mtime_ns, cur_stat.st_size, snap)
+            if snap.get("source_dir"):
+                _TASK_SOURCE_DIR_CACHE[task_id] = str(snap["source_dir"])
+        return _snapshot_manifest(snap)
 
 
 def save_manifest(task_id: str, data: dict[str, Any]) -> dict[str, Any]:
     path = manifest_path(task_id)
     bak_path = manifest_backup_path(task_id)
     with get_task_lock(task_id):
-        data.pop("_needs_adaptive_retriage", None)
-        data["updated_at"] = now_iso()
+        to_save = _snapshot_manifest(data)
+        to_save.pop("_needs_adaptive_retriage", None)
+        to_save["updated_at"] = now_iso()
         try:
-            _atomic_write_json(path, data, backup_path=bak_path, compact=True)
+            _atomic_write_json(path, to_save, backup_path=bak_path, compact=True)
         except Exception:
             with _CACHE_LOCK:
                 _MANIFEST_CACHE.pop(task_id, None)
@@ -404,13 +514,13 @@ def save_manifest(task_id: str, data: dict[str, Any]) -> dict[str, Any]:
         try:
             st = path.stat()
             with _CACHE_LOCK:
-                _MANIFEST_CACHE[task_id] = (st.st_mtime_ns, st.st_size, data)
-                if data.get("source_dir"):
-                    _TASK_SOURCE_DIR_CACHE[task_id] = str(data["source_dir"])
+                _MANIFEST_CACHE[task_id] = (st.st_mtime_ns, st.st_size, to_save)
+                if to_save.get("source_dir"):
+                    _TASK_SOURCE_DIR_CACHE[task_id] = str(to_save["source_dir"])
         except OSError:
             with _CACHE_LOCK:
                 _MANIFEST_CACHE.pop(task_id, None)
-    return data
+    return _snapshot_manifest(to_save)
 
 
 def get_task_source_dir(task_id: str) -> str:
@@ -458,9 +568,16 @@ def load_project_state(task_id: str, manifest: dict[str, Any] | None = None) -> 
         if ppath.is_file():
             try:
                 with open(ppath, "r", encoding="utf-8") as fh:
-                    raw = json.load(fh)
+                    loaded = json.load(fh)
+                if isinstance(loaded, dict):
+                    raw = loaded
             except Exception:
                 raw = None
+            if raw is None:
+                try:
+                    os.replace(ppath, ppath.with_name(f"project.corrupt.{uuid.uuid4().hex[:8]}.json"))
+                except OSError:
+                    pass
 
         if raw is None:
             m = manifest if manifest is not None else load_manifest(task_id)
@@ -532,35 +649,36 @@ def create_task(
             raise ValueError(f"外部 manifest.csv 不存在: {csv_path}")
         csv_str = str(csv_path)
 
-    tid = sanitize_task_id(task_id, fallback_name=clean_name)
-    tdir = task_dir(tid)
-    if (tdir / "manifest.json").exists():
-        raise ValueError(f"任务 ID 已存在: {tid}，请换一个任务 ID。")
+    with _GLOBAL_LOCK:
+        tid = sanitize_task_id(task_id, fallback_name=clean_name)
+        tdir = task_dir(tid)
+        if (tdir / "manifest.json").exists():
+            raise ValueError(f"任务 ID 已存在: {tid}，请换一个任务 ID。")
 
-    now = now_iso()
-    manifest: dict[str, Any] = {
-        "version": 1,
-        "task_id": tid,
-        "name": clean_name,
-        "source_dir": str(src_path),
-        "external_csv": csv_str,
-        "created_at": now,
-        "updated_at": now,
-        "thresholds": dict(DEFAULT_THRESHOLDS),
-        "anchors": [],
-        "review_cursor": dict(DEFAULT_REVIEW_CURSOR),
-        "items": {},
-    }
-    save_manifest(tid, manifest)
-    save_project_state(
-        tid,
-        {
-            "review_cursor": dict(DEFAULT_REVIEW_CURSOR),
+        now = now_iso()
+        manifest: dict[str, Any] = {
+            "version": 1,
+            "task_id": tid,
+            "name": clean_name,
+            "source_dir": str(src_path),
+            "external_csv": csv_str,
+            "created_at": now,
+            "updated_at": now,
+            "thresholds": dict(DEFAULT_THRESHOLDS),
             "anchors": [],
-            "undo_stack": [],
-        },
-    )
-    return manifest
+            "review_cursor": dict(DEFAULT_REVIEW_CURSOR),
+            "items": {},
+        }
+        save_manifest(tid, manifest)
+        save_project_state(
+            tid,
+            {
+                "review_cursor": dict(DEFAULT_REVIEW_CURSOR),
+                "anchors": [],
+                "undo_stack": [],
+            },
+        )
+        return manifest
 
 
 def delete_task(task_id: str) -> None:
@@ -690,10 +808,10 @@ def load_external_pc_map(csv_path_str: str) -> dict[str, dict[str, float]]:
             pc_val = float(raw_pc)
         except ValueError:
             continue
-        if pc_val != pc_val:  # NaN check
+        if not math.isfinite(pc_val):
             continue
 
-        rel_norm = raw_name.replace("\\", "/").lstrip("./").lower()
+        rel_norm = re.sub(r"^(?:\./)+", "", raw_name.replace("\\", "/")).lower()
         p = Path(raw_name.replace("\\", "/"))
         base_lower = p.name.lower()
         stem_lower = p.stem.lower()
@@ -872,102 +990,101 @@ def load_ai_config(include_secret: bool = False) -> dict[str, Any]:
 
 def save_ai_config(payload: dict[str, Any]) -> dict[str, Any]:
     ensure_workspace_dirs()
-    current = load_ai_config(include_secret=True)
-
-    protocol = str(payload.get("protocol") or current["protocol"]).strip()
-    if protocol not in ("gemini_decisions", "gemini_native", "openai_compat"):
-        raise ValueError("不支持的接口协议，请选择 gemini_decisions、gemini_native 或 openai_compat。")
-
-    raw_base = payload.get("base_url") if "base_url" in payload else current.get("base_url", "")
-    base_url = str(raw_base or "").strip().rstrip("/")
-    if not base_url:
-        base_url = (
-            DEFAULT_AI_CONFIG["base_url"]
-            if protocol in ("gemini_decisions", "gemini_native")
-            else "https://api.openai.com/v1"
-        )
-    if not (base_url.startswith("http://") or base_url.startswith("https://")):
-        raise ValueError("API 地址必须以 http:// 或 https:// 开头。")
-
-    model = str(payload.get("model") or current["model"]).strip()
-    if not model:
-        raise ValueError("模型名称不能为空。")
-
-    proxy_url = str(payload.get("proxy_url") if "proxy_url" in payload else current["proxy_url"]).strip()
-    try:
-        timeout_sec = max(15, min(300, int(payload.get("timeout_sec") or current["timeout_sec"])))
-    except (TypeError, ValueError):
-        timeout_sec = 90
-    try:
-        raw_rt = payload.get("reverb_reject_threshold")
-        reverb_reject_threshold = round(
-            max(
-                0.50,
-                min(
-                    0.98,
-                    float(
-                        raw_rt
-                        if raw_rt is not None
-                        else current.get("reverb_reject_threshold", DEFAULT_AI_CONFIG["reverb_reject_threshold"])
-                    ),
-                ),
-            ),
-            2,
-        )
-    except (TypeError, ValueError):
-        reverb_reject_threshold = 0.85
-
-    def _save_int_limit(key: str, max_val: int) -> int:
-        fallback = int(current.get(key, DEFAULT_AI_CONFIG[key]))
-        if key not in payload or payload.get(key) is None:
-            return fallback
-        try:
-            return max(0, min(max_val, int(payload[key])))
-        except (TypeError, ValueError):
-            return fallback
-
-    rpm_limit = _save_int_limit("rpm_limit", 100000)
-    tpm_limit = _save_int_limit("tpm_limit", 50000000)
-    rpd_limit = _save_int_limit("rpd_limit", 10000000)
-
-    clear_key = bool(payload.get("clear_api_key", False))
-    incoming_key = payload.get("api_key")
-    if clear_key:
-        final_key = ""
-    elif incoming_key is not None and str(incoming_key).strip():
-        s_key = str(incoming_key).strip()
-        # Keep existing key if frontend sent back the masked string
-        if "..." in s_key and s_key == _mask_secret(current.get("api_key", "")):
-            final_key = current.get("api_key", "")
-        else:
-            final_key = s_key
-    else:
-        # Read raw saved file so we don't accidentally persist env var unless needed
-        raw_saved = ""
-        if AI_CONFIG_PATH.is_file():
-            try:
-                with open(AI_CONFIG_PATH, "r", encoding="utf-8") as fh:
-                    raw_saved = str(json.load(fh).get("api_key") or "").strip()
-            except Exception:
-                raw_saved = ""
-        final_key = raw_saved
-
-    to_write = {
-        "protocol": protocol,
-        "base_url": base_url,
-        "api_key": final_key,
-        "model": model,
-        "proxy_url": proxy_url,
-        "timeout_sec": timeout_sec,
-        "reverb_reject_threshold": reverb_reject_threshold,
-        "rpm_limit": rpm_limit,
-        "tpm_limit": tpm_limit,
-        "rpd_limit": rpd_limit,
-        "updated_at": now_iso(),
-    }
     with _GLOBAL_LOCK:
+        current = load_ai_config(include_secret=True)
+
+        protocol = str(payload.get("protocol") or current["protocol"]).strip()
+        if protocol not in ("gemini_decisions", "gemini_native", "openai_compat"):
+            raise ValueError("不支持的接口协议，请选择 gemini_decisions、gemini_native 或 openai_compat。")
+
+        raw_base = payload.get("base_url") if "base_url" in payload else current.get("base_url", "")
+        base_url = str(raw_base or "").strip().rstrip("/")
+        if not base_url:
+            base_url = (
+                DEFAULT_AI_CONFIG["base_url"]
+                if protocol in ("gemini_decisions", "gemini_native")
+                else "https://api.openai.com/v1"
+            )
+        if not (base_url.startswith("http://") or base_url.startswith("https://")):
+            raise ValueError("API 地址必须以 http:// 或 https:// 开头。")
+
+        model = str(payload.get("model") or current["model"]).strip()
+        if not model:
+            raise ValueError("模型名称不能为空。")
+
+        proxy_url = str(payload.get("proxy_url") if "proxy_url" in payload else current["proxy_url"]).strip()
+        try:
+            timeout_sec = max(15, min(300, int(payload.get("timeout_sec") or current["timeout_sec"])))
+        except (TypeError, ValueError):
+            timeout_sec = 90
+        try:
+            raw_rt = payload.get("reverb_reject_threshold")
+            rt_val = float(
+                raw_rt
+                if raw_rt is not None
+                else current.get("reverb_reject_threshold", DEFAULT_AI_CONFIG["reverb_reject_threshold"])
+            )
+            if not math.isfinite(rt_val):
+                raise ValueError("non-finite")
+            reverb_reject_threshold = round(max(0.50, min(0.98, rt_val)), 2)
+        except (TypeError, ValueError):
+            reverb_reject_threshold = 0.85
+
+        def _save_int_limit(key: str, max_val: int) -> int:
+            fallback = int(current.get(key, DEFAULT_AI_CONFIG[key]))
+            if key not in payload or payload.get(key) is None:
+                return fallback
+            try:
+                return max(0, min(max_val, int(payload[key])))
+            except (TypeError, ValueError):
+                return fallback
+
+        rpm_limit = _save_int_limit("rpm_limit", 100000)
+        tpm_limit = _save_int_limit("tpm_limit", 50000000)
+        rpd_limit = _save_int_limit("rpd_limit", 10000000)
+
+        clear_key = bool(payload.get("clear_api_key", False))
+        incoming_key = payload.get("api_key")
+        if clear_key:
+            final_key = ""
+        elif incoming_key is not None and str(incoming_key).strip():
+            s_key = str(incoming_key).strip()
+            # Keep existing key if frontend sent back the masked string
+            if "..." in s_key and s_key == _mask_secret(current.get("api_key", "")):
+                final_key = current.get("api_key", "")
+            else:
+                final_key = s_key
+        else:
+            # Read raw saved file so we don't accidentally persist env var unless needed
+            raw_saved = ""
+            if AI_CONFIG_PATH.is_file():
+                try:
+                    with open(AI_CONFIG_PATH, "r", encoding="utf-8") as fh:
+                        raw_saved = str(json.load(fh).get("api_key") or "").strip()
+                except Exception:
+                    raw_saved = ""
+            final_key = raw_saved
+
+        to_write = {
+            "protocol": protocol,
+            "base_url": base_url,
+            "api_key": final_key,
+            "model": model,
+            "proxy_url": proxy_url,
+            "timeout_sec": timeout_sec,
+            "reverb_reject_threshold": reverb_reject_threshold,
+            "rpm_limit": rpm_limit,
+            "tpm_limit": tpm_limit,
+            "rpd_limit": rpd_limit,
+            "updated_at": now_iso(),
+        }
         _atomic_write_json(AI_CONFIG_PATH, to_write)
-    return load_ai_config(include_secret=False)
+        if os.name == "posix":
+            try:
+                os.chmod(AI_CONFIG_PATH, 0o600)
+            except OSError:
+                pass
+        return load_ai_config(include_secret=False)
 
 
 def _today_key() -> str:
@@ -1107,20 +1224,20 @@ def load_ui_prefs() -> dict[str, Any]:
 
 def save_ui_prefs(payload: dict[str, Any]) -> dict[str, Any]:
     ensure_workspace_dirs()
-    current = load_ui_prefs()
-    merged = dict(current)
-    for k in ("theme", "bg_image_path", "bg_overlay", "card_opacity", "glass_blur", "bg_fit"):
-        if k in payload and payload[k] is not None:
-            merged[k] = payload[k]
-    prefs = normalize_ui_prefs(merged)
-    if prefs["bg_image_path"]:
-        resolved = validate_wallpaper_path(prefs["bg_image_path"])
-        prefs["bg_image_path"] = str(resolved)
-    to_write = dict(prefs)
-    to_write["updated_at"] = now_iso()
     with _GLOBAL_LOCK:
+        current = load_ui_prefs()
+        merged = dict(current)
+        for k in ("theme", "bg_image_path", "bg_overlay", "card_opacity", "glass_blur", "bg_fit"):
+            if k in payload and payload[k] is not None:
+                merged[k] = payload[k]
+        prefs = normalize_ui_prefs(merged)
+        if prefs["bg_image_path"]:
+            resolved = validate_wallpaper_path(prefs["bg_image_path"])
+            prefs["bg_image_path"] = str(resolved)
+        to_write = dict(prefs)
+        to_write["updated_at"] = now_iso()
         _atomic_write_json(UI_PREFS_PATH, to_write)
-    return load_ui_prefs()
+        return load_ui_prefs()
 
 
 def stem_session_path(session_id: str) -> Path:
@@ -1141,9 +1258,15 @@ def load_stem_session(session_id: str) -> dict[str, Any]:
     if not spath.is_file():
         raise FileNotFoundError(f"干音验毒会话不存在: {session_id}")
     with _stem_session_lock(session_id):
-        with open(spath, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
-    data.setdefault("items", {})
+        try:
+            with open(spath, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"干音验毒会话文件损坏: {session_id}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"干音验毒会话格式非法: {session_id}")
+    if not isinstance(data.get("items"), dict):
+        data["items"] = {}
     data.setdefault("name", session_id)
     data.setdefault("source_dir", "")
     return data
@@ -1169,35 +1292,36 @@ def create_stem_session(source_dir: str, name: str = "") -> dict[str, Any]:
 
     clean_name = (name or "").strip() or src_path.name or "干音验毒批次"
 
-    # Reuse existing session for identical resolved source_dir if one already exists
-    for entry in sorted(STEM_SESSIONS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
-        try:
-            with open(entry, "r", encoding="utf-8") as fh:
-                existing = json.load(fh)
-            if str(existing.get("source_dir") or "") == str(src_path):
-                return existing
-        except Exception:
-            continue
+    with _GLOBAL_LOCK:
+        # Reuse existing session for identical resolved source_dir if one already exists
+        for entry in sorted(STEM_SESSIONS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                with open(entry, "r", encoding="utf-8") as fh:
+                    existing = json.load(fh)
+                if isinstance(existing, dict) and str(existing.get("source_dir") or "") == str(src_path):
+                    return existing
+            except Exception:
+                continue
 
-    sid = sanitize_task_id("", fallback_name=f"stem_{clean_name}")
-    base_sid = sid
-    idx = 2
-    while stem_session_path(sid).exists():
-        sid = f"{base_sid[:58]}_{idx}"
-        idx += 1
+        sid = sanitize_task_id("", fallback_name=f"stem_{clean_name}")
+        base_sid = sid
+        idx = 2
+        while stem_session_path(sid).exists():
+            sid = f"{base_sid[:58]}_{idx}"
+            idx += 1
 
-    now = now_iso()
-    session = {
-        "version": 1,
-        "session_id": sid,
-        "name": clean_name,
-        "source_dir": str(src_path),
-        "created_at": now,
-        "updated_at": now,
-        "items": {},
-    }
-    save_stem_session(sid, session)
-    return session
+        now = now_iso()
+        session = {
+            "version": 1,
+            "session_id": sid,
+            "name": clean_name,
+            "source_dir": str(src_path),
+            "created_at": now,
+            "updated_at": now,
+            "items": {},
+        }
+        save_stem_session(sid, session)
+        return session
 
 
 def list_stem_sessions() -> list[dict[str, Any]]:
@@ -1297,39 +1421,39 @@ def load_external_scorer_config() -> dict[str, Any]:
 
 def save_external_scorer_config(payload: dict[str, Any]) -> dict[str, Any]:
     ensure_workspace_dirs()
-    cur = load_external_scorer_config()
-    mode = str(payload.get("mode") if "mode" in payload else cur["mode"]).strip()
-    if mode not in ("disabled", "cli_script", "http_json"):
-        raise ValueError("外部打分插件模式仅支持 disabled / cli_script / http_json。")
-    name = str(payload.get("name") if "name" in payload else cur["name"]).strip()[:80] or "本地自定义声学模型"
-    command = str(payload.get("command") if "command" in payload else cur["command"]).strip()
-    endpoint_url = str(payload.get("endpoint_url") if "endpoint_url" in payload else cur["endpoint_url"]).strip()
-    extra_args = str(payload.get("extra_args") if "extra_args" in payload else cur["extra_args"]).strip()
-
-    if mode == "http_json" and not (endpoint_url.startswith("http://") or endpoint_url.startswith("https://")):
-        raise ValueError("HTTP 打分接口地址必须以 http:// 或 https:// 开头。")
-    if mode == "cli_script" and not command:
-        raise ValueError("CLI 脚本模式必须填写可执行命令（如 python scorers/example_scorer.py）。")
-
-    try:
-        timeout_sec = max(10, min(600, int(payload.get("timeout_sec", cur["timeout_sec"]))))
-    except (TypeError, ValueError):
-        timeout_sec = cur["timeout_sec"]
-    try:
-        batch_size = max(1, min(512, int(payload.get("batch_size", cur["batch_size"]))))
-    except (TypeError, ValueError):
-        batch_size = cur["batch_size"]
-
-    to_write = {
-        "mode": mode,
-        "name": name,
-        "command": command,
-        "endpoint_url": endpoint_url,
-        "timeout_sec": timeout_sec,
-        "batch_size": batch_size,
-        "extra_args": extra_args,
-        "updated_at": now_iso(),
-    }
     with _GLOBAL_LOCK:
+        cur = load_external_scorer_config()
+        mode = str(payload.get("mode") if "mode" in payload else cur["mode"]).strip()
+        if mode not in ("disabled", "cli_script", "http_json"):
+            raise ValueError("外部打分插件模式仅支持 disabled / cli_script / http_json。")
+        name = str(payload.get("name") if "name" in payload else cur["name"]).strip()[:80] or "本地自定义声学模型"
+        command = str(payload.get("command") if "command" in payload else cur["command"]).strip()
+        endpoint_url = str(payload.get("endpoint_url") if "endpoint_url" in payload else cur["endpoint_url"]).strip()
+        extra_args = str(payload.get("extra_args") if "extra_args" in payload else cur["extra_args"]).strip()
+
+        if mode == "http_json" and not (endpoint_url.startswith("http://") or endpoint_url.startswith("https://")):
+            raise ValueError("HTTP 打分接口地址必须以 http:// 或 https:// 开头。")
+        if mode == "cli_script" and not command:
+            raise ValueError("CLI 脚本模式必须填写可执行命令（如 python scorers/example_scorer.py）。")
+
+        try:
+            timeout_sec = max(10, min(600, int(payload.get("timeout_sec", cur["timeout_sec"]))))
+        except (TypeError, ValueError):
+            timeout_sec = cur["timeout_sec"]
+        try:
+            batch_size = max(1, min(512, int(payload.get("batch_size", cur["batch_size"]))))
+        except (TypeError, ValueError):
+            batch_size = cur["batch_size"]
+
+        to_write = {
+            "mode": mode,
+            "name": name,
+            "command": command,
+            "endpoint_url": endpoint_url,
+            "timeout_sec": timeout_sec,
+            "batch_size": batch_size,
+            "extra_args": extra_args,
+            "updated_at": now_iso(),
+        }
         _atomic_write_json(EXTERNAL_SCORER_CONFIG_PATH, to_write)
-    return load_external_scorer_config()
+        return load_external_scorer_config()

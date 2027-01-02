@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
@@ -72,6 +73,7 @@ from storage import (
     get_task_anchors,
     get_task_lock,
     get_task_source_dir,
+    is_frozen,
     list_stem_sessions,
     list_task_exports,
     list_tasks,
@@ -97,6 +99,7 @@ from storage import (
     save_ui_prefs,
     stem_session_lock,
     validate_anchor_paths,
+    validate_task_id,
     validate_wallpaper_path,
 )
 
@@ -112,13 +115,78 @@ if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _extract_hostname(host_header: str) -> str:
+    raw = (host_header or "").strip()
+    if not raw:
+        return ""
+    try:
+        return (urlsplit(f"http://{raw}").hostname or "").lower()
+    except Exception:
+        return ""
+
+
+def _is_same_host_or_loopback(candidate_host: str, req_host: str) -> bool:
+    c = candidate_host.lower()
+    r = req_host.lower()
+    if not c or not r:
+        return False
+    if c == r:
+        return True
+    return c in _LOOPBACK_HOSTS and r in _LOOPBACK_HOSTS
+
+
 @app.middleware("http")
-async def _no_stale_static_cache(request: Request, call_next):
+async def _security_and_cache_middleware(request: Request, call_next):
+    bind_host = (os.environ.get("AUDIO_STUDIO_HOST") or os.environ.get("RVC_STUDIO_HOST") or "127.0.0.1").strip().lower()
+    req_host = _extract_hostname(request.headers.get("host", ""))
+    if bind_host in _LOOPBACK_HOSTS and req_host not in _LOOPBACK_HOSTS:
+        return JSONResponse({"detail": "禁止非本地 Host 访问（DNS Rebinding 防护）。"}, status_code=403)
+
+    if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+        sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+        if sec_fetch_site == "cross-site":
+            return JSONResponse({"detail": "拒绝跨站写操作请求。"}, status_code=403)
+
+        origin = (request.headers.get("origin") or "").strip()
+        if origin:
+            if origin.lower() == "null":
+                return JSONResponse({"detail": "拒绝空 Origin 的写操作请求。"}, status_code=403)
+            orig_host = (urlsplit(origin).hostname or "").lower()
+            if not _is_same_host_or_loopback(orig_host, req_host):
+                return JSONResponse({"detail": "拒绝跨源写操作请求。"}, status_code=403)
+        else:
+            referer = (request.headers.get("referer") or "").strip()
+            if referer:
+                ref_host = (urlsplit(referer).hostname or "").lower()
+                if not _is_same_host_or_loopback(ref_host, req_host):
+                    return JSONResponse({"detail": "拒绝跨源 Referer 写操作请求。"}, status_code=403)
+
     response = await call_next(request)
     p = request.url.path
     if p.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
     return response
+
+
+_AUTHORIZED_WALLPAPER_PATHS: set[Path] = set()
+_WALLPAPER_AUTH_LOCK = threading.Lock()
+
+
+def _authorize_wallpaper_path(p: Path) -> None:
+    resolved = p.resolve()
+    with _WALLPAPER_AUTH_LOCK:
+        if len(_AUTHORIZED_WALLPAPER_PATHS) > 32:
+            _AUTHORIZED_WALLPAPER_PATHS.clear()
+        _AUTHORIZED_WALLPAPER_PATHS.add(resolved)
+
+
+def _csv_safe_cell(val: Any) -> Any:
+    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + val
+    return val
 
 # In-memory scan status per task_id & AI batch/stem worker states
 _SCAN_STATES: dict[str, dict[str, Any]] = {}
@@ -387,9 +455,11 @@ def _run_scan_worker(task_id: str, mode: str) -> None:
                 rel_p for rel_p, it in existing_items.items() if not it.get("error")
             ]
             for rel_p in scan_keys:
-                fp = source_dir / rel_p
-                if fp.is_file():
+                try:
+                    fp = resolve_safe_clip_path(str(source_dir), rel_p)
                     targets_rev.append((fp, rel_p))
+                except Exception:
+                    continue
 
             total_r = len(targets_rev)
             skipped_r = max(0, len(existing_items) - total_r)
@@ -573,25 +643,42 @@ def _run_scan_worker(task_id: str, mode: str) -> None:
                     if completed_since_save >= 120:
                         with get_task_lock(task_id):
                             latest = load_manifest(task_id)
-                            # Merge human labels edited during scan
+                            latest_items = latest.get("items", {})
+                            # Merge human labels (including clears), AI results & external scores written during scan
                             for k, v in new_items.items():
-                                cur = latest.get("items", {}).get(k)
-                                if cur and cur.get("human_label") is not None:
-                                    v["human_label"] = cur.get("human_label")
-                                    v["human_updated_at"] = cur.get("human_updated_at")
+                                cur = latest_items.get(k)
+                                if cur:
+                                    if (cur.get("human_updated_at"), cur.get("human_label")) != (
+                                        v.get("human_updated_at"),
+                                        v.get("human_label"),
+                                    ):
+                                        v["human_label"] = cur.get("human_label")
+                                        v["human_updated_at"] = cur.get("human_updated_at")
+                                    if cur.get("ai_analysis") is not None:
+                                        v["ai_analysis"] = cur.get("ai_analysis")
+                                    if cur.get("ext_score") is not None:
+                                        v["ext_score"] = cur.get("ext_score")
                             latest["items"].update(new_items)
                             save_manifest(task_id, latest)
                         completed_since_save = 0
 
-        # Final atomic save (prune files no longer in source_dir, preserve concurrent human labels)
+        # Final atomic save (prune files no longer in source_dir, preserve concurrent edits)
         with get_task_lock(task_id):
             latest = load_manifest(task_id)
             latest_items = latest.get("items", {})
             for k, v in new_items.items():
                 cur = latest_items.get(k)
-                if cur and cur.get("human_updated_at") != v.get("human_updated_at"):
-                    v["human_label"] = cur.get("human_label")
-                    v["human_updated_at"] = cur.get("human_updated_at")
+                if cur:
+                    if (cur.get("human_updated_at"), cur.get("human_label")) != (
+                        v.get("human_updated_at"),
+                        v.get("human_label"),
+                    ):
+                        v["human_label"] = cur.get("human_label")
+                        v["human_updated_at"] = cur.get("human_updated_at")
+                    if cur.get("ai_analysis") is not None:
+                        v["ai_analysis"] = cur.get("ai_analysis")
+                    if cur.get("ext_score") is not None:
+                        v["ext_score"] = cur.get("ext_score")
             latest["items"] = new_items
             apply_triage_to_manifest(latest)
             save_manifest(task_id, latest)
@@ -673,48 +760,6 @@ def api_pick_path(req: PickPathRequest) -> JSONResponse:
     if not _PICKER_LOCK.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="文件选择窗口已打开，请先完成或关闭当前弹窗。")
 
-    picker_script = (
-        "import ctypes, json, os, sys\n"
-        "import tkinter as tk\n"
-        "from tkinter import filedialog\n"
-        "try:\n"
-        "    ctypes.windll.shcore.SetProcessDpiAwareness(1)\n"
-        "except Exception:\n"
-        "    pass\n"
-        "cfg = json.loads(sys.argv[1])\n"
-        "root = tk.Tk()\n"
-        "root.withdraw()\n"
-        "root.attributes('-topmost', True)\n"
-        "root.update()\n"
-        "init_dir = cfg.get('initial_dir') or ''\n"
-        "if init_dir:\n"
-        "    if os.path.isfile(init_dir):\n"
-        "        init_dir = os.path.dirname(init_dir)\n"
-        "    if not os.path.isdir(init_dir):\n"
-        "        init_dir = ''\n"
-        "mode = cfg.get('mode', 'directory')\n"
-        "title = cfg.get('title') or ('选择文件夹' if mode == 'directory' else '选择文件')\n"
-        "if mode == 'directory':\n"
-        "    chosen = filedialog.askdirectory(parent=root, title=title, initialdir=init_dir or None, mustexist=True)\n"
-        "else:\n"
-        "    fk = cfg.get('file_kind', 'all')\n"
-        "    if fk == 'csv':\n"
-        "        fts = [('CSV 文件', '*.csv'), ('所有文件', '*.*')]\n"
-        "    elif fk == 'wav':\n"
-        "        fts = [('WAV 音频文件', '*.wav'), ('所有文件', '*.*')]\n"
-        "    elif fk == 'image':\n"
-        "        fts = [('图片文件', '*.png;*.jpg;*.jpeg;*.webp;*.bmp'), ('所有文件', '*.*')]\n"
-        "    elif fk == 'json':\n"
-        "        fts = [('JSON 文件', '*.json'), ('所有文件', '*.*')]\n"
-        "    else:\n"
-        "        fts = [('所有文件', '*.*')]\n"
-        "    chosen = filedialog.askopenfilename(parent=root, title=title, initialdir=init_dir or None, filetypes=fts)\n"
-        "root.destroy()\n"
-        "if chosen:\n"
-        "    chosen = os.path.normpath(chosen)\n"
-        "print(json.dumps({'path': chosen or ''}, ensure_ascii=False))\n"
-    )
-
     try:
         payload = json.dumps(
             {
@@ -730,13 +775,9 @@ def api_pick_path(req: PickPathRequest) -> JSONResponse:
         env["PYTHONIOENCODING"] = "utf-8"
         if getattr(sys, "frozen", False):
             cmd = [sys.executable, "--pick-path", payload]
-        elif sys.platform == "darwin":
-            from path_picker import pick_path_via_osascript
-
-            chosen_path = pick_path_via_osascript(json.loads(payload))
-            return JSONResponse({"cancelled": not bool(chosen_path), "path": chosen_path})
         else:
-            cmd = [sys.executable, "-c", picker_script, payload]
+            picker_py = Path(__file__).resolve().parent / "path_picker.py"
+            cmd = [sys.executable, str(picker_py), payload]
         proc = subprocess.run(
             cmd,
             capture_output=True,
@@ -753,6 +794,11 @@ def api_pick_path(req: PickPathRequest) -> JSONResponse:
             return JSONResponse({"cancelled": True, "path": ""})
         parsed = json.loads(lines[-1])
         chosen_path = str(parsed.get("path") or "")
+        if chosen_path and mode == "file" and file_kind == "image":
+            try:
+                _authorize_wallpaper_path(validate_wallpaper_path(chosen_path))
+            except Exception:
+                pass
         return JSONResponse({"cancelled": not bool(chosen_path), "path": chosen_path})
     except subprocess.TimeoutExpired as exc:
         raise HTTPException(status_code=408, detail="文件选择等待超时，请重试。") from exc
@@ -790,19 +836,19 @@ def api_open_folder(req: OpenFolderRequest) -> JSONResponse:
     if not raw:
         raise HTTPException(status_code=400, detail="目录路径不能为空。")
     p = Path(raw).expanduser().resolve()
+    if not _is_allowed_open_folder(p):
+        raise HTTPException(status_code=403, detail="安全限制：仅允许打开当前工作区导出目录或已登记的任务/干音目录。")
     if p.is_file():
         p = p.parent
     if not p.is_dir():
         raise HTTPException(status_code=404, detail=f"目录不存在: {p}")
-    if not _is_allowed_open_folder(p):
-        raise HTTPException(status_code=403, detail="安全限制：仅允许打开当前工作区导出目录或已登记的任务/干音目录。")
     try:
         if os.name == "nt":
             os.startfile(str(p))  # type: ignore[attr-defined]
         elif sys.platform == "darwin":
-            subprocess.Popen(["open", str(p)])
+            subprocess.Popen(["open", str(p)], start_new_session=True)
         else:
-            subprocess.Popen(["xdg-open", str(p)])
+            subprocess.Popen(["xdg-open", str(p)], start_new_session=True)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"无法打开文件夹: {exc}") from exc
     return JSONResponse({"ok": True, "path": str(p)})
@@ -851,6 +897,7 @@ def api_create_task(req: CreateTaskRequest) -> JSONResponse:
 @app.get("/api/tasks/{task_id}")
 def api_get_task(task_id: str) -> JSONResponse:
     try:
+        validate_task_id(task_id)
         with get_task_lock(task_id):
             manifest = load_manifest(task_id)
             groups_changed = refresh_song_groups_in_manifest(manifest)
@@ -887,6 +934,7 @@ def api_get_task(task_id: str) -> JSONResponse:
 @app.put("/api/tasks/{task_id}")
 def api_update_task(task_id: str, req: UpdateTaskRequest) -> JSONResponse:
     try:
+        validate_task_id(task_id)
         with get_task_lock(task_id):
             manifest = load_manifest(task_id)
             if req.name is not None:
@@ -907,7 +955,7 @@ def api_update_task(task_id: str, req: UpdateTaskRequest) -> JSONResponse:
                 for rel_p, item in manifest.get("items", {}).items():
                     item["pc"] = lookup_pc_value(pc_map, rel_p)
                 apply_triage_to_manifest(manifest)
-            save_manifest(task_id, manifest)
+            manifest = save_manifest(task_id, manifest)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -925,13 +973,30 @@ def api_update_task(task_id: str, req: UpdateTaskRequest) -> JSONResponse:
 
 @app.delete("/api/tasks/{task_id}")
 def api_delete_task(task_id: str) -> JSONResponse:
-    st = _get_scan_state(task_id)
-    if st.get("running"):
+    try:
+        validate_task_id(task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if _get_scan_state(task_id).get("running"):
         raise HTTPException(status_code=409, detail="该任务正在扫描中，请等待扫描结束后再删除。")
+    if _get_export_state(task_id).get("running"):
+        raise HTTPException(status_code=409, detail="该任务正在导出中，请等待导出结束后再删除。")
+    if _get_ai_batch_state(task_id).get("running"):
+        raise HTTPException(status_code=409, detail="该任务正在运行批量 AI 诊断，请先停止再删除。")
+    if _get_ext_score_state(task_id).get("running"):
+        raise HTTPException(status_code=409, detail="该任务正在运行外部声学打分，请先停止再删除。")
     try:
         delete_task(task_id)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    with _SCAN_LOCK:
+        _SCAN_STATES.pop(task_id, None)
+    with _EXPORT_LOCK:
+        _EXPORT_STATES.pop(task_id, None)
+    with _AI_TASK_LOCK:
+        _AI_TASK_STATES.pop(task_id, None)
+    with _EXT_SCORE_LOCK:
+        _EXT_SCORE_STATES.pop(task_id, None)
     return JSONResponse({"ok": True})
 
 
@@ -944,9 +1009,15 @@ def api_delete_task(task_id: str) -> JSONResponse:
 def api_start_scan(task_id: str, req: ScanRequest) -> JSONResponse:
     mode = req.mode if req.mode in ("incremental", "full", "reverb_only") else "incremental"
     try:
+        validate_task_id(task_id)
         load_manifest(task_id)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if _get_ai_batch_state(task_id).get("running"):
+        raise HTTPException(status_code=409, detail="当前任务正在运行批量 AI 诊断，请先等待或停止后再扫描。")
+    if _get_ext_score_state(task_id).get("running"):
+        raise HTTPException(status_code=409, detail="当前任务正在运行外部声学打分，请先等待或停止后再扫描。")
 
     with _SCAN_LOCK:
         cur = _SCAN_STATES.get(task_id)
@@ -1420,12 +1491,52 @@ def _run_export_worker(task_id: str, config: dict[str, Any]) -> None:
 @app.post("/api/tasks/{task_id}/export/run")
 def api_run_export(task_id: str, req: ExportConfigRequest) -> JSONResponse:
     try:
+        validate_task_id(task_id)
+        load_manifest(task_id)
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    with _EXPORT_LOCK:
+        cur = _EXPORT_STATES.get(task_id)
+        if cur and cur.get("running"):
+            raise HTTPException(status_code=409, detail="当前任务正在导出中，请稍候。")
+        _EXPORT_STATES[task_id] = {
+            "running": True,
+            "total": 0,
+            "done": 0,
+            "percent": 0.0,
+            "current_file": "正在执行同步导出...",
+            "error": None,
+            "summary": None,
+            "elapsed_sec": 0.0,
+            "_t0": time.monotonic(),
+        }
+    t0 = time.monotonic()
+    try:
         manifest = load_manifest(task_id)
         summary = run_export(manifest, req.config)
+        with _EXPORT_LOCK:
+            st = _EXPORT_STATES[task_id]
+            st["running"] = False
+            st["percent"] = 100.0
+            st["current_file"] = "导出完成"
+            st["summary"] = summary
+            st["elapsed_sec"] = round(time.monotonic() - t0, 1)
     except FileNotFoundError as exc:
+        with _EXPORT_LOCK:
+            _EXPORT_STATES[task_id]["running"] = False
+            _EXPORT_STATES[task_id]["error"] = str(exc)
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
+        with _EXPORT_LOCK:
+            _EXPORT_STATES[task_id]["running"] = False
+            _EXPORT_STATES[task_id]["error"] = str(exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        with _EXPORT_LOCK:
+            _EXPORT_STATES[task_id]["running"] = False
+            _EXPORT_STATES[task_id]["error"] = str(exc)
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     return JSONResponse({"ok": True, "summary": summary})
 
 
@@ -1489,7 +1600,10 @@ def _merge_transient_ai_cfg(req: AiTestRequest | None) -> dict[str, Any]:
     if req.protocol is not None and req.protocol.strip() in ("gemini_decisions", "gemini_native", "openai_compat"):
         out["protocol"] = req.protocol.strip()
     if req.base_url is not None and req.base_url.strip():
-        out["base_url"] = req.base_url.strip().rstrip("/")
+        cand_url = req.base_url.strip().rstrip("/")
+        if not (cand_url.startswith("http://") or cand_url.startswith("https://")):
+            raise ValueError("API 地址必须以 http:// 或 https:// 开头。")
+        out["base_url"] = cand_url
     if req.api_key is not None and req.api_key.strip():
         s = req.api_key.strip()
         if "..." not in s or s != saved.get("api_key_masked"):
@@ -1537,11 +1651,12 @@ def api_get_env_info() -> JSONResponse:
         if (RESOURCE_DIR / name).is_file() or (BASE_DIR / name).is_file()
     ]
     lock_desc = " + ".join(lock_files) if lock_files else "无锁文件"
-    py_strategy = (
-        f"uv 锁定 ({lock_desc}) · 当前运行于隔离 .venv"
-        if in_venv
-        else f"uv 锁定 ({lock_desc}) · 当前优先复用本机全局 Python {platform.python_version()}"
-    )
+    if is_frozen():
+        py_strategy = f"桌面独立打包版（内置 Python {platform.python_version()} 运行时与全部核心声学依赖）"
+    elif in_venv:
+        py_strategy = f"uv 锁定 ({lock_desc}) · 当前运行于隔离 .venv"
+    else:
+        py_strategy = f"uv 锁定 ({lock_desc}) · 当前优先复用本机全局 Python {platform.python_version()}"
     return JSONResponse(
         {
             "python_version": platform.python_version(),
@@ -1577,20 +1692,38 @@ def api_save_ui_prefs(req: UiPrefsRequest) -> JSONResponse:
         prefs = save_ui_prefs(req.model_dump(exclude_none=True))
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if prefs.get("bg_image_path"):
+        try:
+            _authorize_wallpaper_path(Path(prefs["bg_image_path"]))
+        except Exception:
+            pass
     return JSONResponse({"ok": True, "prefs": prefs})
 
 
 @app.get("/api/ui/wallpaper")
 def api_get_wallpaper(path: str = Query(default="")) -> FileResponse:
-    target = (path or "").strip()
-    if not target:
-        target = str(load_ui_prefs().get("bg_image_path") or "")
+    saved_bg = str(load_ui_prefs().get("bg_image_path") or "").strip()
+    req_path = (path or "").strip()
+    target = req_path or saved_bg
     try:
         resolved = validate_wallpaper_path(target)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    saved_resolved: Path | None = None
+    if saved_bg:
+        try:
+            saved_resolved = Path(saved_bg).expanduser().resolve()
+        except Exception:
+            saved_resolved = None
+    with _WALLPAPER_AUTH_LOCK:
+        is_authorized = (saved_resolved is not None and resolved == saved_resolved) or (
+            resolved in _AUTHORIZED_WALLPAPER_PATHS
+        )
+    if not is_authorized:
+        raise HTTPException(status_code=403, detail="安全限制：仅允许访问已保存或经系统选择框挑选的壁纸图片。")
     return FileResponse(path=str(resolved), headers={"Cache-Control": "no-cache"})
 
 
@@ -1618,8 +1751,8 @@ def api_save_ai_config(req: AiConfigRequest) -> JSONResponse:
 
 @app.post("/api/ai/models")
 def api_list_ai_models(req: AiTestRequest | None = None) -> JSONResponse:
-    cfg = _merge_transient_ai_cfg(req)
     try:
+        cfg = _merge_transient_ai_cfg(req)
         res = fetch_upstream_models(cfg)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1631,8 +1764,8 @@ def api_list_ai_models(req: AiTestRequest | None = None) -> JSONResponse:
 
 @app.post("/api/ai/test")
 def api_test_ai(req: AiTestRequest | None = None) -> JSONResponse:
-    cfg = _merge_transient_ai_cfg(req)
     try:
+        cfg = _merge_transient_ai_cfg(req)
         result = test_ai_connection(cfg)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -2089,6 +2222,14 @@ def api_test_external_scorer(req: ExternalScorerTestRequest) -> JSONResponse:
     override = req.model_dump(exclude_none=True)
     task_id = override.pop("task_id", None)
     cfg = {**base_cfg, **override}
+    try:
+        cfg["timeout_sec"] = max(10, min(600, int(cfg.get("timeout_sec", 120))))
+    except (TypeError, ValueError):
+        cfg["timeout_sec"] = 120
+    try:
+        cfg["batch_size"] = max(1, min(512, int(cfg.get("batch_size", 48))))
+    except (TypeError, ValueError):
+        cfg["batch_size"] = 48
 
     sample_clip: dict[str, str] | None = None
     if task_id:
@@ -2225,6 +2366,9 @@ def api_start_external_score(task_id: str, req: ExternalScoreStartRequest) -> JS
         load_manifest(task_id)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if _get_scan_state(task_id).get("running"):
+        raise HTTPException(status_code=409, detail="当前任务正在扫描中，请等待扫描结束后再打分。")
 
     with _EXT_SCORE_LOCK:
         cur = _EXT_SCORE_STATES.get(task_id)
@@ -2391,7 +2535,20 @@ def _run_stem_cpu_scan(session_id: str) -> None:
                 fmap = {pool.submit(analyze_stem_cpu, fp, rp): (rp, prev) for fp, rp, prev in to_scan}
                 for fut in as_completed(fmap):
                     rp, prev = fmap[fut]
-                    rec = fut.result()
+                    try:
+                        rec = fut.result()
+                    except Exception as exc:
+                        rec = {
+                            "rel_path": rp,
+                            "filename": Path(rp).name,
+                            "duration_sec": 0.0,
+                            "sample_rate": 0,
+                            "channels": 0,
+                            "side_mid_db": None,
+                            "tail_decay_db": None,
+                            "hf_cutoff_hz": 0.0,
+                            "error": f"{type(exc).__name__}: {exc}",
+                        }
                     if prev:
                         rec["manual_decision"] = prev.get("manual_decision")
                         rec["ai_verdict"] = prev.get("ai_verdict")
@@ -2591,6 +2748,8 @@ def api_delete_stem_session(session_id: str) -> JSONResponse:
         delete_stem_session(session_id)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    with _STEM_WORK_LOCK:
+        _STEM_WORK_STATES.pop(session_id, None)
     return JSONResponse({"ok": True})
 
 
@@ -2742,7 +2901,10 @@ def api_stream_stem_audio(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     if mode == "digest":
-        wav_bytes, _segs = extract_stem_digest_wav(safe_path)
+        try:
+            wav_bytes, _segs = extract_stem_digest_wav(safe_path)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"生成干音摘要音频失败: {exc}") from exc
         return Response(content=wav_bytes, media_type="audio/wav")
 
     ext_media = {
@@ -2794,6 +2956,10 @@ def api_export_clean_stems(session_id: str, req: StemExportCleanRequest) -> JSON
         ensure_workspace_dirs()
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         out_dir = EXPORTS_DIR / f"clean_stems_{session_id}_{ts}"
+        suffix = 2
+        while out_dir.exists():
+            out_dir = EXPORTS_DIR / f"clean_stems_{session_id}_{ts}_{suffix}"
+            suffix += 1
 
     if out_dir == src_root or out_dir.is_relative_to(src_root):
         raise HTTPException(
@@ -2802,12 +2968,21 @@ def api_export_clean_stems(session_id: str, req: StemExportCleanRequest) -> JSON
         )
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    copied = 0
+    planned_copies: list[tuple[Path, Path]] = []
     for it in chosen:
         src_f = resolve_safe_stem_path(sess["source_dir"], it["rel_path"])
         dst_f = (out_dir / it["rel_path"]).resolve()
         if not dst_f.is_relative_to(out_dir):
             continue
+        if dst_f.exists():
+            raise HTTPException(
+                status_code=409,
+                detail=f"目标目录中已存在同名文件（拒绝静默覆盖）：{dst_f.name}。请更换空目录或留空默认输出。",
+            )
+        planned_copies.append((src_f, dst_f))
+
+    copied = 0
+    for src_f, dst_f in planned_copies:
         dst_f.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src_f, dst_f)
         copied += 1
@@ -2819,16 +2994,16 @@ def api_export_clean_stems(session_id: str, req: StemExportCleanRequest) -> JSON
         for it in chosen:
             av = it.get("ai_verdict") or {}
             writer.writerow([
-                it.get("rel_path"),
+                _csv_safe_cell(it.get("rel_path")),
                 it.get("duration_sec"),
                 it.get("side_mid_db"),
                 it.get("tail_decay_db"),
-                av.get("recommendation", ""),
-                av.get("reverb_level", ""),
-                av.get("harmony_level", ""),
-                av.get("bgm_bleed", ""),
-                it.get("manual_decision") or "",
-                av.get("summary", ""),
+                _csv_safe_cell(av.get("recommendation", "")),
+                _csv_safe_cell(av.get("reverb_level", "")),
+                _csv_safe_cell(av.get("harmony_level", "")),
+                _csv_safe_cell(av.get("bgm_bleed", "")),
+                _csv_safe_cell(it.get("manual_decision") or ""),
+                _csv_safe_cell(av.get("summary", "")),
             ])
 
     return JSONResponse(
@@ -2899,13 +3074,48 @@ def api_packer_preview(req: PackerConfigRequest) -> JSONResponse:
 
 @app.post("/api/packer/export/run")
 def api_packer_export_run(req: PackerConfigRequest) -> JSONResponse:
+    with _PACKER_LOCK:
+        if _PACKER_STATE.get("running"):
+            raise HTTPException(status_code=409, detail="正在执行按需打包导出，请等待当前任务完成。")
+        _PACKER_STATE.clear()
+        _PACKER_STATE.update(
+            {
+                "running": True,
+                "total": 0,
+                "done": 0,
+                "percent": 0.0,
+                "current_file": "正在执行同步打包导出...",
+                "error": None,
+                "result": None,
+                "elapsed_sec": 0.0,
+                "_t0": time.monotonic(),
+            }
+        )
+    t0 = time.monotonic()
     try:
         raw_cfg = {"source": req.source, "filters": req.filters, "sampling": req.sampling}
         res = run_pack_export(raw_cfg)
+        with _PACKER_LOCK:
+            _PACKER_STATE["running"] = False
+            _PACKER_STATE["percent"] = 100.0
+            _PACKER_STATE["current_file"] = "打包导出完成"
+            _PACKER_STATE["result"] = res
+            _PACKER_STATE["elapsed_sec"] = round(time.monotonic() - t0, 1)
     except FileNotFoundError as exc:
+        with _PACKER_LOCK:
+            _PACKER_STATE["running"] = False
+            _PACKER_STATE["error"] = str(exc)
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
+        with _PACKER_LOCK:
+            _PACKER_STATE["running"] = False
+            _PACKER_STATE["error"] = str(exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        with _PACKER_LOCK:
+            _PACKER_STATE["running"] = False
+            _PACKER_STATE["error"] = str(exc)
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     return JSONResponse(res)
 
 
@@ -2961,8 +3171,14 @@ def api_packer_export_status() -> JSONResponse:
 
 if __name__ == "__main__":
     ensure_workspace_dirs()
-    host = os.environ.get("AUDIO_STUDIO_HOST") or os.environ.get("RVC_STUDIO_HOST", "127.0.0.1")
-    port = int(os.environ.get("AUDIO_STUDIO_PORT") or os.environ.get("RVC_STUDIO_PORT", "8000"))
+    host = (os.environ.get("AUDIO_STUDIO_HOST") or os.environ.get("RVC_STUDIO_HOST") or "127.0.0.1").strip()
+    raw_port = (os.environ.get("AUDIO_STUDIO_PORT") or os.environ.get("RVC_STUDIO_PORT") or "8000").strip()
+    try:
+        port = int(raw_port)
+        if not (1 <= port <= 65535):
+            raise ValueError("port out of range")
+    except ValueError:
+        port = 8000
     print("=" * 64)
     print("  Audio Dataset Studio 已启动")
     print(f"  访问地址: http://{host}:{port}")
